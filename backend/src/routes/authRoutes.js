@@ -57,6 +57,11 @@ router.post(
       .withMessage('Full name is required.')
       .isLength({ min: 2, max: 80 })
       .withMessage('Name must be between 2 and 80 characters.'),
+    body('phone')
+      .optional({ values: 'falsy' })
+      .trim()
+      .isLength({ min: 7, max: 20 })
+      .withMessage('Phone number must be between 7 and 20 characters.'),
     body('pin')
       .notEmpty()
       .withMessage('PIN is required.')

@@ -1,7 +1,9 @@
 const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
 const { connectDB } = require('../config/db');
+const { config } = require('../config/env');
 const Driver = require('../models/Driver');
+const { DRIVER_ROLES, DRIVER_STATUS } = require('../models/Driver');
 const Vehicle = require('../models/Vehicle');
 
 async function seed() {
@@ -24,11 +26,35 @@ async function seed() {
           driverId: d.driverId,
           name: d.name,
           pinHash,
+          role: DRIVER_ROLES.DRIVER,
+          status: DRIVER_STATUS.APPROVED,
           active: d.active,
         },
       },
       { upsert: true, new: true }
     );
+  }
+
+  const adminPin = config.adminSeedPin;
+  if (adminPin) {
+    const adminPinHash = await bcrypt.hash(adminPin, 12);
+    await Driver.findOneAndUpdate(
+      { driverId: 'ADMIN001' },
+      {
+        $set: {
+          driverId: 'ADMIN001',
+          name: 'Fleet Administrator',
+          pinHash: adminPinHash,
+          role: DRIVER_ROLES.ADMIN,
+          status: DRIVER_STATUS.APPROVED,
+          active: true,
+        },
+      },
+      { upsert: true, new: true }
+    );
+    console.log('Seeded ADMIN001 from ADMIN_SEED_PIN.');
+  } else {
+    console.log('ADMIN_SEED_PIN not set; skipping ADMIN001 creation.');
   }
 
   const sampleVehicles = [

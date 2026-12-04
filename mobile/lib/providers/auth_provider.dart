@@ -3,7 +3,12 @@ import '../core/network/api_client.dart';
 import '../core/storage/secure_storage_service.dart';
 import '../models/driver.dart';
 
-enum AuthStatus { unknown, authenticated, unauthenticated }
+enum AuthStatus {
+  unknown,
+  unauthenticated,
+  pendingApproval,
+  authenticated,
+}
 
 class AuthState {
   const AuthState({
@@ -11,31 +16,35 @@ class AuthState {
     this.driver,
     this.isLoading = false,
     this.errorMessage,
+    this.pendingMessage,
   });
 
   final AuthStatus status;
   final Driver? driver;
   final bool isLoading;
   final String? errorMessage;
+  final String? pendingMessage;
 
   AuthState copyWith({
     AuthStatus? status,
     Driver? driver,
-    bool clearDriver = false,
     bool? isLoading,
     String? errorMessage,
     bool clearError = false,
+    String? pendingMessage,
   }) {
     return AuthState(
       status: status ?? this.status,
-      driver: clearDriver ? null : (driver ?? this.driver),
+      driver: driver ?? this.driver,
       isLoading: isLoading ?? this.isLoading,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+      pendingMessage: pendingMessage ?? this.pendingMessage,
     );
   }
 }
 
-final secureStorageProvider = Provider<SecureStorageService>(
+final Provider<SecureStorageService> secureStorageProvider =
+    Provider<SecureStorageService>(
   (ref) => SecureStorageService(),
 );
 
@@ -66,17 +75,27 @@ class AuthNotifier extends StateNotifier<AuthState> {
     try {
       final response =
           await _apiClient.dio.get<Map<String, dynamic>>('/api/auth/me');
-      final data = response.data?['data'] as Map<String, dynamic>?;
-      final driverJson = data?['driver'] as Map<String, dynamic>?;
+      final driverJson =
+          response.data?['data']?['driver'] as Map<String, dynamic>?;
       if (driverJson == null) {
         await _storage.clearToken();
         state = const AuthState(status: AuthStatus.unauthenticated);
         return;
       }
 
+      final driver = Driver.fromJson(driverJson);
+      if (driver.isPending) {
+        await _storage.clearToken();
+        state = const AuthState(
+          status: AuthStatus.pendingApproval,
+          pendingMessage: 'Your account is waiting for admin approval.',
+        );
+        return;
+      }
+
       state = AuthState(
         status: AuthStatus.authenticated,
-        driver: Driver.fromJson(driverJson),
+        driver: driver,
       );
     } catch (_) {
       await _storage.clearToken();
@@ -110,6 +129,13 @@ class AuthNotifier extends StateNotifier<AuthState> {
       return true;
     } catch (e) {
       final mapped = ApiClient.mapError(e);
+      if (mapped.code == 'ACCOUNT_PENDING') {
+        state = AuthState(
+          status: AuthStatus.pendingApproval,
+          pendingMessage: mapped.message,
+        );
+        return false;
+      }
       state = state.copyWith(
         status: AuthStatus.unauthenticated,
         isLoading: false,
@@ -123,6 +149,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     required String driverId,
     required String name,
     required String pin,
+    String? phone,
   }) async {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
@@ -131,21 +158,15 @@ class AuthNotifier extends StateNotifier<AuthState> {
         data: {
           'driverId': driverId.trim().toUpperCase(),
           'name': name.trim(),
+          if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
           'pin': pin,
         },
       );
-      final data = response.data?['data'] as Map<String, dynamic>?;
-      final token = data?['token'] as String?;
-      final driverJson = data?['driver'] as Map<String, dynamic>?;
-
-      if (token == null || driverJson == null) {
-        throw ApiException('Invalid server response during sign up.');
-      }
-
-      await _storage.saveToken(token);
+      final msg = response.data?['message'] as String? ??
+          'Your account is waiting for admin approval.';
       state = AuthState(
-        status: AuthStatus.authenticated,
-        driver: Driver.fromJson(driverJson),
+        status: AuthStatus.pendingApproval,
+        pendingMessage: msg,
       );
       return true;
     } catch (e) {
@@ -164,10 +185,15 @@ class AuthNotifier extends StateNotifier<AuthState> {
     state = const AuthState(status: AuthStatus.unauthenticated);
   }
 
+  void returnToLogin() {
+    state = const AuthState(status: AuthStatus.unauthenticated);
+  }
+
   void handleSessionExpired() {
+    if (state.status == AuthStatus.unauthenticated) return;
     state = const AuthState(
       status: AuthStatus.unauthenticated,
-      errorMessage: 'Your session expired. Please log in again.',
+      errorMessage: 'Session expired. Please sign in again.',
     );
   }
 

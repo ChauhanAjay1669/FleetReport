@@ -14,6 +14,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _driverIdController = TextEditingController();
   final _nameController = TextEditingController();
+  final _phoneController = TextEditingController();
   final _pinController = TextEditingController();
   bool _obscurePin = true;
   bool _isSignUp = false;
@@ -22,6 +23,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   void dispose() {
     _driverIdController.dispose();
     _nameController.dispose();
+    _phoneController.dispose();
     _pinController.dispose();
     super.dispose();
   }
@@ -33,6 +35,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       await ref.read(authProvider.notifier).signUp(
             driverId: _driverIdController.text,
             name: _nameController.text,
+            phone: _phoneController.text,
             pin: _pinController.text,
           );
     } else {
@@ -197,6 +200,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 }
                                 return null;
                               },
+                            ),
+                            const SizedBox(height: 16),
+                            TextFormField(
+                              controller: _phoneController,
+                              keyboardType: TextInputType.phone,
+                              textInputAction: TextInputAction.next,
+                              enabled: !authState.isLoading,
+                              decoration: const InputDecoration(
+                                labelText: 'Phone Number (Optional)',
+                                hintText: 'e.g. 9876543210',
+                                prefixIcon: Icon(Icons.phone_outlined),
+                              ),
                             ),
                           ],
                           const SizedBox(height: 16),

@@ -31,6 +31,9 @@ const config = {
     apiSecret: process.env.CLOUDINARY_API_SECRET || '',
   },
   clientOrigin: process.env.CLIENT_ORIGIN || '',
+  adminSeedPin: process.env.ADMIN_SEED_PIN || '',
+  requireAttendanceForTrip: process.env.REQUIRE_ATTENDANCE_FOR_TRIP !== 'false',
+  overdueTripHours: Number(process.env.OVERDUE_TRIP_HOURS) || 12,
 };
 
 module.exports = { config, validateEnv };

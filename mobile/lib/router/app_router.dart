@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../models/trip.dart';
 import '../providers/auth_provider.dart';
+import '../screens/admin/admin_shell.dart';
 import '../screens/home_screen.dart';
 import '../screens/login_screen.dart';
+import '../screens/pending_approval_screen.dart';
 import '../screens/splash_screen.dart';
 import '../screens/trip_details_screen.dart';
 import '../screens/vehicle_entry_screen.dart';
@@ -23,7 +25,8 @@ final routerProvider = Provider<GoRouter>((ref) {
     initialLocation: '/splash',
     refreshListenable: refreshNotifier,
     redirect: (context, state) {
-      final authStatus = ref.read(authProvider).status;
+      final authState = ref.read(authProvider);
+      final authStatus = authState.status;
       final location = state.matchedLocation;
 
       if (authStatus == AuthStatus.unknown) {
@@ -32,9 +35,20 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (authStatus == AuthStatus.unauthenticated) {
         return location == '/login' ? null : '/login';
       }
-      if (authStatus == AuthStatus.authenticated &&
-          (location == '/splash' || location == '/login')) {
-        return '/home';
+      if (authStatus == AuthStatus.pendingApproval) {
+        return location == '/pending' ? null : '/pending';
+      }
+
+      final isAdmin = authState.driver?.isAdmin ?? false;
+      if (authStatus == AuthStatus.authenticated) {
+        if (location == '/splash' ||
+            location == '/login' ||
+            location == '/pending') {
+          return isAdmin ? '/admin' : '/home';
+        }
+        if (location.startsWith('/admin') && !isAdmin) {
+          return '/home';
+        }
       }
       return null;
     },
@@ -46,6 +60,14 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/login',
         builder: (_, __) => const LoginScreen(),
+      ),
+      GoRoute(
+        path: '/pending',
+        builder: (_, __) => const PendingApprovalScreen(),
+      ),
+      GoRoute(
+        path: '/admin',
+        builder: (_, __) => const AdminShell(),
       ),
       GoRoute(
         path: '/home',
