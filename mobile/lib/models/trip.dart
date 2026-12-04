@@ -2,15 +2,21 @@ class TripAttachment {
   const TripAttachment({
     required this.label,
     required this.photoUrl,
+    this.refuelLiters,
+    this.amountRs,
   });
 
   final String label;
   final String photoUrl;
+  final double? refuelLiters;
+  final double? amountRs;
 
   factory TripAttachment.fromJson(Map<String, dynamic> json) {
     return TripAttachment(
       label: (json['label'] ?? 'Slip').toString(),
       photoUrl: (json['photoUrl'] ?? '').toString(),
+      refuelLiters: (json['refuelLiters'] as num?)?.toDouble(),
+      amountRs: (json['amountRs'] as num?)?.toDouble(),
     );
   }
 }

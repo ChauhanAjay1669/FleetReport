@@ -84,28 +84,56 @@ class _VehicleEntryScreenState extends ConsumerState<VehicleEntryScreen> {
     }
 
     final labelController = TextEditingController();
-    final label = await showDialog<String>(
+    final refuelController = TextEditingController();
+    final amountController = TextEditingController();
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Add Slip / Extra Photo'),
-        content: TextField(
-          controller: labelController,
-          autofocus: true,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(
-            labelText: 'Photo Name / Label *',
-            hintText: 'e.g. Petrol Slip, Toll Receipt',
-          ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: labelController,
+              autofocus: true,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Photo Name / Label *',
+                hintText: 'e.g. Petrol Slip, Toll Receipt',
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: refuelController,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Refuel Liters (Optional)',
+                hintText: 'e.g. 15',
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: amountController,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Amount Rs (Optional)',
+                hintText: 'e.g. 1500',
+              ),
+            ),
+          ],
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
+            onPressed: () => Navigator.of(ctx).pop(false),
             child: const Text('Cancel'),
           ),
           ElevatedButton(
             onPressed: () {
-              final text = labelController.text.trim();
-              if (text.isNotEmpty) Navigator.of(ctx).pop(text);
+              if (labelController.text.trim().isNotEmpty) {
+                Navigator.of(ctx).pop(true);
+              }
             },
             style: ElevatedButton.styleFrom(minimumSize: const Size(90, 42)),
             child: const Text('Next'),
@@ -113,9 +141,14 @@ class _VehicleEntryScreenState extends ConsumerState<VehicleEntryScreen> {
         ],
       ),
     );
+    final label = labelController.text.trim();
+    final refuel = double.tryParse(refuelController.text.trim());
+    final amount = double.tryParse(amountController.text.trim());
     labelController.dispose();
+    refuelController.dispose();
+    amountController.dispose();
 
-    if (label == null || !mounted) return;
+    if (confirmed != true || label.isEmpty || !mounted) return;
 
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
@@ -148,7 +181,12 @@ class _VehicleEntryScreenState extends ConsumerState<VehicleEntryScreen> {
       if (picked != null && mounted) {
         setState(() {
           _extraSlips.add(
-            SlipAttachmentInput(label: label, file: File(picked.path)),
+            SlipAttachmentInput(
+              label: label,
+              file: File(picked.path),
+              refuelLiters: refuel,
+              amountRs: amount,
+            ),
           );
           _localError = null;
         });
@@ -214,8 +252,13 @@ class _VehicleEntryScreenState extends ConsumerState<VehicleEntryScreen> {
         endFuel == null) {
       return null;
     }
-    if (entryKm <= exitKm || startFuel <= endFuel) return null;
-    return (entryKm - exitKm) / (startFuel - endFuel);
+    final totalRefuel = _extraSlips.fold<double>(
+      0,
+      (sum, s) => sum + (s.refuelLiters ?? 0),
+    );
+    final fuelUsed = startFuel + totalRefuel - endFuel;
+    if (entryKm <= exitKm || fuelUsed <= 0) return null;
+    return (entryKm - exitKm) / fuelUsed;
   }
 
   Future<void> _submit() async {

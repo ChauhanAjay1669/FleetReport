@@ -82,7 +82,7 @@ class ApiClient {
         case DioExceptionType.sendTimeout:
         case DioExceptionType.receiveTimeout:
           return ApiException(
-            'The server took too long to respond. Please check your connection and try again.',
+            'Server is waking up (free tier can take 30–50s). Please tap Retry.',
             code: 'TIMEOUT',
           );
         case DioExceptionType.connectionError:

@@ -9,10 +9,17 @@ import '../models/vehicle.dart';
 import 'auth_provider.dart';
 
 class SlipAttachmentInput {
-  const SlipAttachmentInput({required this.label, required this.file});
+  const SlipAttachmentInput({
+    required this.label,
+    required this.file,
+    this.refuelLiters,
+    this.amountRs,
+  });
 
   final String label;
   final File file;
+  final double? refuelLiters;
+  final double? amountRs;
 }
 
 class TripDashboardState {
@@ -278,6 +285,17 @@ class TripNotifier extends StateNotifier<TripDashboardState> {
         if (extraSlips.isNotEmpty)
           'extraLabels':
               jsonEncode(extraSlips.map((s) => s.label.trim()).toList()),
+        if (extraSlips.isNotEmpty)
+          'extraMeta': jsonEncode(
+            extraSlips
+                .map((s) => {
+                      'label': s.label.trim(),
+                      if (s.refuelLiters != null)
+                        'refuelLiters': s.refuelLiters,
+                      if (s.amountRs != null) 'amountRs': s.amountRs,
+                    })
+                .toList(),
+          ),
         'photo': await MultipartFile.fromFile(
           photoFile.path,
           filename: 'entry_meter.jpg',

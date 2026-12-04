@@ -39,6 +39,10 @@ const tripSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    exitPhotoUploadedAt: {
+      type: Date,
+      default: Date.now,
+    },
     exitPhotoPublicId: {
       type: String,
       required: true,
@@ -69,6 +73,10 @@ const tripSchema = new mongoose.Schema(
     },
     entryPhotoUrl: {
       type: String,
+      default: null,
+    },
+    entryPhotoUploadedAt: {
+      type: Date,
       default: null,
     },
     entryPhotoPublicId: {
@@ -107,6 +115,9 @@ const tripSchema = new mongoose.Schema(
           label: { type: String, required: true, trim: true, maxlength: 80 },
           photoUrl: { type: String, required: true },
           cloudinaryPublicId: { type: String, required: true },
+          refuelLiters: { type: Number, min: 0, default: null },
+          amountRs: { type: Number, min: 0, default: null },
+          uploadedAt: { type: Date, default: Date.now },
         },
       ],
       default: [],

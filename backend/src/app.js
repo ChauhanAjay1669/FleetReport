@@ -3,6 +3,7 @@ const helmet = require('helmet');
 const cors = require('cors');
 const rateLimit = require('express-rate-limit');
 const morgan = require('morgan');
+const mongoSanitize = require('express-mongo-sanitize');
 const { config } = require('./config/env');
 const authRoutes = require('./routes/authRoutes');
 const vehicleRoutes = require('./routes/vehicleRoutes');
@@ -54,6 +55,7 @@ const apiLimiter = rateLimit({
 });
 
 app.use(express.json({ limit: '1mb' }));
+app.use(mongoSanitize());
 app.use('/api', apiLimiter);
 
 app.get('/health', (_req, res) => {

@@ -9,6 +9,33 @@ const AppError = require('../utils/AppError');
 const { uploadMeterPhoto, deleteMeterPhoto } = require('../services/cloudinaryService');
 const { serializeTrip } = require('../utils/tripSerializer');
 
+const MAX_CLOCK_SKEW_MS = 24 * 60 * 60 * 1000;
+
+function isFutureBeyondSkew(date) {
+  return date.getTime() > Date.now() + MAX_CLOCK_SKEW_MS;
+}
+
+function parseExtraMeta(rawMeta) {
+  if (!rawMeta) return [];
+  try {
+    const parsed = typeof rawMeta === 'string' ? JSON.parse(rawMeta) : rawMeta;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((item) => ({
+      label: item?.label ? String(item.label).trim() : '',
+      refuelLiters:
+        item?.refuelLiters !== undefined && item?.refuelLiters !== null && item?.refuelLiters !== ''
+          ? Number(item.refuelLiters)
+          : null,
+      amountRs:
+        item?.amountRs !== undefined && item?.amountRs !== null && item?.amountRs !== ''
+          ? Number(item.amountRs)
+          : null,
+    }));
+  } catch {
+    return [];
+  }
+}
+
 function parseOptionalNumber(rawValue, errorMessage = 'Reading must be a valid non-negative number.') {
   if (rawValue === undefined || rawValue === null || String(rawValue).trim() === '') {
     return null;
@@ -153,12 +180,31 @@ async function submitExit(req, res, next) {
       if (Number.isNaN(parsedExitTime.getTime())) {
         return next(new AppError('Invalid departure date/time.', 400, 'VALIDATION_ERROR'));
       }
+      if (isFutureBeyondSkew(parsedExitTime)) {
+        return next(
+          new AppError('Departure time cannot be in the future.', 400, 'FUTURE_TIMESTAMP')
+        );
+      }
     }
 
     const parsedExitKm = parseOptionalNumber(
       exitKm,
       'Odometer reading must be a valid non-negative number.'
     );
+    if (
+      parsedExitKm !== null &&
+      typeof vehicle.lastKnownKm === 'number' &&
+      parsedExitKm < vehicle.lastKnownKm &&
+      req.driver.role !== 'admin'
+    ) {
+      return next(
+        new AppError(
+          `Exit odometer (${parsedExitKm} km) cannot be less than vehicle last known reading (${vehicle.lastKnownKm} km).`,
+          400,
+          'INVALID_ODOMETER'
+        )
+      );
+    }
     const parsedStartFuel = parseOptionalNumber(
       startFuelLiters,
       'Starting fuel liters must be a valid non-negative number.'
@@ -176,6 +222,7 @@ async function submitExit(req, res, next) {
       exitAt: parsedExitTime,
       exitPhotoUrl: uploadedPhoto.url,
       exitPhotoPublicId: uploadedPhoto.publicId,
+      exitPhotoUploadedAt: new Date(),
       exitKm: parsedExitKm,
       exitFuelReading: cleanedFuel,
       startFuelLiters: parsedStartFuel,
@@ -332,10 +379,15 @@ async function submitEntry(req, res, next) {
       if (Number.isNaN(parsedEntryTime.getTime())) {
         return next(new AppError('Invalid arrival date/time.', 400, 'VALIDATION_ERROR'));
       }
-      if (parsedEntryTime < activeTrip.exitAt) {
+      if (isFutureBeyondSkew(parsedEntryTime)) {
+        return next(
+          new AppError('Arrival time cannot be in the future.', 400, 'FUTURE_TIMESTAMP')
+        );
+      }
+      if (parsedEntryTime <= activeTrip.exitAt) {
         return next(
           new AppError(
-            'Arrival time cannot be earlier than departure time.',
+            'Arrival time must be after departure time.',
             400,
             'INVALID_TIME'
           )
@@ -352,18 +404,45 @@ async function submitEntry(req, res, next) {
       'Manual average must be a valid non-negative number.'
     );
 
+    const extraMeta = parseExtraMeta(req.body.extraMeta);
+    const extraLabels = parseExtraLabels(rawExtraLabels);
+    let totalRefuelLiters = 0;
+    for (const meta of extraMeta) {
+      if (typeof meta.refuelLiters === 'number' && Number.isFinite(meta.refuelLiters) && meta.refuelLiters >= 0) {
+        totalRefuelLiters += meta.refuelLiters;
+      }
+    }
+
+    if (
+      activeTrip.startFuelLiters !== null &&
+      parsedEndFuel !== null &&
+      parsedEndFuel > activeTrip.startFuelLiters + totalRefuelLiters
+    ) {
+      return next(
+        new AppError(
+          'Ending fuel cannot exceed starting fuel plus refueled liters.',
+          400,
+          'INVALID_FUEL'
+        )
+      );
+    }
+
     let suggestedAverage = null;
     if (
       activeTrip.startFuelLiters !== null &&
       parsedEndFuel !== null &&
       activeTrip.exitKm !== null &&
       parsedEntryKm !== null &&
-      parsedEntryKm > activeTrip.exitKm &&
-      activeTrip.startFuelLiters > parsedEndFuel
+      parsedEntryKm > activeTrip.exitKm
     ) {
-      const fuelUsed = activeTrip.startFuelLiters - parsedEndFuel;
+      const fuelUsed = activeTrip.startFuelLiters + totalRefuelLiters - parsedEndFuel;
       const distance = parsedEntryKm - activeTrip.exitKm;
-      suggestedAverage = Number((distance / fuelUsed).toFixed(2));
+      if (fuelUsed > 0) {
+        const avg = distance / fuelUsed;
+        if (Number.isFinite(avg) && avg > 0) {
+          suggestedAverage = Number(avg.toFixed(2));
+        }
+      }
     }
 
     const cleanedFuel = entryFuelReading ? String(entryFuelReading).trim() : null;
@@ -371,16 +450,29 @@ async function submitEntry(req, res, next) {
     uploadedPublicIds.push(uploadedPhoto.publicId);
 
     const extraFiles = (req.files && req.files.extraPhotos) || [];
-    const extraLabels = parseExtraLabels(rawExtraLabels);
     const attachments = [];
+    const nowUpload = new Date();
     for (let i = 0; i < extraFiles.length; i += 1) {
       const slipUpload = await uploadMeterPhoto(extraFiles[i].buffer, 'fleetreport/slips');
       uploadedPublicIds.push(slipUpload.publicId);
-      const label = (extraLabels[i] && extraLabels[i].trim()) || `Slip ${i + 1}`;
+      const meta = extraMeta[i] || {};
+      const label =
+        (meta.label && meta.label.trim()) ||
+        (extraLabels[i] && extraLabels[i].trim()) ||
+        `Slip ${i + 1}`;
       attachments.push({
         label: label.slice(0, 80),
         photoUrl: slipUpload.url,
         cloudinaryPublicId: slipUpload.publicId,
+        refuelLiters:
+          typeof meta.refuelLiters === 'number' && Number.isFinite(meta.refuelLiters) && meta.refuelLiters >= 0
+            ? meta.refuelLiters
+            : null,
+        amountRs:
+          typeof meta.amountRs === 'number' && Number.isFinite(meta.amountRs) && meta.amountRs >= 0
+            ? meta.amountRs
+            : null,
+        uploadedAt: nowUpload,
       });
     }
 
@@ -403,6 +495,7 @@ async function submitEntry(req, res, next) {
           entryAt: parsedEntryTime,
           entryPhotoUrl: uploadedPhoto.url,
           entryPhotoPublicId: uploadedPhoto.publicId,
+          entryPhotoUploadedAt: nowUpload,
           entryKm: parsedEntryKm,
           entryFuelReading: cleanedFuel,
           endFuelLiters: parsedEndFuel,
@@ -450,11 +543,19 @@ async function submitEntry(req, res, next) {
 
 async function getTripHistory(req, res, next) {
   try {
-    const trips = await Trip.find({ driver: req.driver._id })
-      .sort({ createdAt: -1 })
-      .limit(20)
-      .populate('driver', 'driverId name')
-      .populate('vehicle', 'registrationNumber vehicleName');
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
+    const filter = { driver: req.driver._id };
+
+    const [trips, total] = await Promise.all([
+      Trip.find(filter)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .populate('driver', 'driverId name')
+        .populate('vehicle', 'registrationNumber vehicleName'),
+      Trip.countDocuments(filter),
+    ]);
 
     let totalDistanceKm = 0;
     let completedTrips = 0;
@@ -474,9 +575,15 @@ async function getTripHistory(req, res, next) {
       data: {
         trips: trips.map(serializeTrip),
         summary: {
-          totalTrips: trips.length,
+          totalTrips: total,
           completedTrips,
           totalDistanceKm: Number(totalDistanceKm.toFixed(1)),
+        },
+        pagination: {
+          page,
+          limit,
+          total,
+          totalPages: Math.ceil(total / limit),
         },
       },
     });
