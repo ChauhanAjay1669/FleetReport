@@ -118,7 +118,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 color: AppColors.error.withValues(alpha: 0.1),
                                 borderRadius: BorderRadius.circular(10),
                                 border: Border.all(
-                                  color: AppColors.error.withValues(alpha: 0.35),
+                                  color:
+                                      AppColors.error.withValues(alpha: 0.35),
                                 ),
                               ),
                               child: Row(
@@ -172,7 +173,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             decoration: InputDecoration(
                               labelText: 'Company PIN',
                               hintText: 'Enter your PIN',
-                              prefixIcon: const Icon(Icons.lock_outline_rounded),
+                              prefixIcon:
+                                  const Icon(Icons.lock_outline_rounded),
                               suffixIcon: IconButton(
                                 tooltip: _obscurePin ? 'Show PIN' : 'Hide PIN',
                                 icon: Icon(

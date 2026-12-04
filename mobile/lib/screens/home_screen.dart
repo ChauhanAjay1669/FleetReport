@@ -32,7 +32,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Sign Out'),
-        content: const Text('Are you sure you want to sign out of FleetReport?'),
+        content:
+            const Text('Are you sure you want to sign out of FleetReport?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -201,14 +202,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       ),
                       const SizedBox(height: 14),
                     ],
-                    if (tripState.isLoading && activeTrip == null && recentTrip == null)
+                    if (tripState.isLoading &&
+                        activeTrip == null &&
+                        recentTrip == null)
                       const _LoadingCard()
                     else if (activeTrip != null)
                       _ActiveTripCard(
                         trip: activeTrip,
                         onVehicleEntry: () => context.push('/entry'),
-                        onViewDetails: () =>
-                            context.push('/trip/${activeTrip.id}', extra: activeTrip),
+                        onViewDetails: () => context
+                            .push('/trip/${activeTrip.id}', extra: activeTrip),
                       )
                     else
                       _ReadyEmptyCard(
@@ -229,8 +232,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       ),
                       _RecentTripCard(
                         trip: recentTrip,
-                        onTap: () =>
-                            context.push('/trip/${recentTrip.id}', extra: recentTrip),
+                        onTap: () => context.push('/trip/${recentTrip.id}',
+                            extra: recentTrip),
                       ),
                     ],
                   ]),

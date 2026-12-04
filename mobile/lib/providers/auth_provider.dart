@@ -64,7 +64,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
 
     try {
-      final response = await _apiClient.dio.get<Map<String, dynamic>>('/api/auth/me');
+      final response =
+          await _apiClient.dio.get<Map<String, dynamic>>('/api/auth/me');
       final data = response.data?['data'] as Map<String, dynamic>?;
       final driverJson = data?['driver'] as Map<String, dynamic>?;
       if (driverJson == null) {

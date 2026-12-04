@@ -72,7 +72,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                 height: 26,
                 child: CircularProgressIndicator(
                   strokeWidth: 2.6,
-                  valueColor: AlwaysStoppedAnimation<Color>(AppColors.accentBlue),
+                  valueColor:
+                      AlwaysStoppedAnimation<Color>(AppColors.accentBlue),
                 ),
               ),
             ],

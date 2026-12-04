@@ -49,9 +49,11 @@ class PhotoCaptureCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(title, style: Theme.of(context).textTheme.titleMedium),
+                      Text(title,
+                          style: Theme.of(context).textTheme.titleMedium),
                       const SizedBox(height: 2),
-                      Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
+                      Text(subtitle,
+                          style: Theme.of(context).textTheme.bodySmall),
                     ],
                   ),
                 ),
@@ -99,7 +101,8 @@ class PhotoCaptureCard extends StatelessWidget {
             ] else ...[
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 16),
+                padding:
+                    const EdgeInsets.symmetric(vertical: 22, horizontal: 16),
                 decoration: BoxDecoration(
                   color: AppColors.background,
                   borderRadius: BorderRadius.circular(12),
@@ -131,7 +134,8 @@ class PhotoCaptureCard extends StatelessWidget {
                       const SizedBox(height: 8),
                       OutlinedButton.icon(
                         onPressed: isBusy ? null : onPickGallery,
-                        icon: const Icon(Icons.photo_library_outlined, size: 18),
+                        icon:
+                            const Icon(Icons.photo_library_outlined, size: 18),
                         label: const Text('Choose from Gallery'),
                       ),
                     ],

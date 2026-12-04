@@ -242,7 +242,8 @@ class _VehicleExitScreenState extends ConsumerState<VehicleExitScreen> {
                               .toList(),
                           onChanged: tripState.isSubmitting
                               ? null
-                              : (val) => setState(() => _selectedVehicleId = val),
+                              : (val) =>
+                                  setState(() => _selectedVehicleId = val),
                           validator: (val) => val == null
                               ? 'Please select an available vehicle.'
                               : null,
@@ -287,8 +288,8 @@ class _VehicleExitScreenState extends ConsumerState<VehicleExitScreen> {
                                 onPressed: tripState.isSubmitting
                                     ? null
                                     : _pickReturnTime,
-                                icon:
-                                    const Icon(Icons.access_time_rounded, size: 18),
+                                icon: const Icon(Icons.access_time_rounded,
+                                    size: 18),
                                 label: Text(
                                   _expectedTime == null
                                       ? 'Return Time *'

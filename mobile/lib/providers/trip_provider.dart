@@ -83,9 +83,8 @@ class TripNotifier extends StateNotifier<TripDashboardState> {
       );
       final data = response.data?['data'] as Map<String, dynamic>? ?? {};
       final list = data['vehicles'] as List<dynamic>? ?? [];
-      final vehicles = list
-          .map((e) => Vehicle.fromJson(e as Map<String, dynamic>))
-          .toList();
+      final vehicles =
+          list.map((e) => Vehicle.fromJson(e as Map<String, dynamic>)).toList();
 
       state = state.copyWith(availableVehicles: vehicles, isLoading: false);
     } catch (e) {
