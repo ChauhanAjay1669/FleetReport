@@ -4,48 +4,65 @@ import 'package:fleetreport/models/trip.dart';
 
 void main() {
   group('TripReportFormatter', () {
-    test('formats completed trip with verified distance', () {
+    test('formats completed trip with full data, Indian numbers, and fuel/avg',
+        () {
       final trip = Trip(
         id: 't1',
         driverId: 'd1',
         driverCode: 'DRV001',
-        driverName: 'Rajesh Kumar',
+        driverName: 'Ramesh Patel',
         vehicleId: 'v1',
-        vehicleRegistration: 'MH12AB1234',
-        vehicleName: 'Tata Ace Gold',
-        destination: 'Pune Warehouse',
-        expectedReturnAt: DateTime.utc(2026, 12, 4, 14, 0),
-        exitAt: DateTime.utc(2026, 12, 4, 4, 30),
+        vehicleRegistration: 'GJ01AB1234',
+        vehicleName: 'Innova',
+        destination: 'Ahmedabad -> Surat',
+        destinations: const ['Ahmedabad', 'Surat'],
+        exitAt: DateTime.utc(2026, 12, 4, 3, 45),
         exitPhotoUrl: 'https://example.com/exit.jpg',
-        entryAt: DateTime.utc(2026, 12, 4, 12, 0),
+        exitKm: 45210,
+        startFuelLiters: 40,
+        entryAt: DateTime.utc(2026, 12, 4, 13, 10),
         entryPhotoUrl: 'https://example.com/entry.jpg',
-        distanceKm: 75.5,
+        entryKm: 45642,
+        endFuelLiters: 22,
+        suggestedAverage: 23.8,
+        manualAverage: 24.0,
+        attachments: const [
+          TripAttachment(
+            label: 'Petrol Slip',
+            photoUrl: 'https://example.com/p.jpg',
+          ),
+          TripAttachment(
+            label: 'Toll Receipt',
+            photoUrl: 'https://example.com/t.jpg',
+          ),
+        ],
+        distanceKm: 432,
         status: 'COMPLETED',
       );
 
       final formatted = TripReportFormatter.formatForShare(trip);
 
-      expect(formatted, contains('FLEETREPORT — VEHICLE MOVEMENT REPORT'));
-      expect(formatted, contains('Driver: Rajesh Kumar (DRV001)'));
-      expect(formatted, contains('Vehicle: MH12AB1234 (Tata Ace Gold)'));
-      expect(formatted, contains('Destination: Pune Warehouse'));
-      expect(formatted, contains('Status: COMPLETED'));
-      expect(formatted, contains('Exit Time: 04 Dec 2026, 10:00 AM IST'));
-      expect(formatted, contains('Entry Time: 04 Dec 2026, 05:30 PM IST'));
-      expect(formatted, contains('Verified Distance: 75.5 km'));
+      expect(formatted, contains('🚛 *TRIP REPORT*'));
+      expect(formatted, contains('👤 *Driver:* Ramesh Patel (DRV001)'));
+      expect(formatted, contains('Company ➜ Ahmedabad ➜ Surat ➜ Company'));
+      expect(formatted, contains('Start: 45,210 km | End: 45,642 km'));
+      expect(formatted, contains('📏 *Total: 432 km*'));
+      expect(formatted, contains('Start: 40 L | End: 22 L | Used: 18 L'));
+      expect(formatted, contains('📊 Avg: *24.0 km/L* (suggested 23.8)'));
+      expect(formatted, contains('🧾 *Slips:* Petrol Slip, Toll Receipt (2)'));
+      expect(formatted, isNot(contains('null')));
     });
 
-    test('formats active OUT trip with expected return', () {
+    test('omits missing optional values cleanly without printing null', () {
       final trip = Trip(
         id: 't2',
         driverId: 'd1',
-        driverCode: 'DRV001',
-        driverName: 'Rajesh Kumar',
+        driverCode: 'DRV002',
+        driverName: 'Suresh Patel',
         vehicleId: 'v1',
         vehicleRegistration: 'MH12AB1234',
         vehicleName: 'Tata Ace Gold',
         destination: 'Nashik Hub',
-        expectedReturnAt: DateTime.utc(2026, 12, 4, 14, 0),
         exitAt: DateTime.utc(2026, 12, 4, 4, 30),
         exitPhotoUrl: 'https://example.com/exit.jpg',
         status: 'OUT',
@@ -53,9 +70,32 @@ void main() {
 
       final formatted = TripReportFormatter.formatForShare(trip);
 
-      expect(formatted, contains('Status: OUT'));
-      expect(formatted, contains('Expected Return:'));
-      expect(formatted, isNot(contains('Verified Distance:')));
+      expect(formatted, contains('Company ➜ Nashik Hub'));
+      expect(formatted, isNot(contains('null')));
+      expect(formatted, isNot(contains('Distance')));
+      expect(formatted, isNot(contains('Fuel')));
+      expect(formatted, isNot(contains('Slips')));
+    });
+
+    test('handles multiple destinations and long names without crashing', () {
+      final trip = Trip(
+        id: 't3',
+        driverId: 'd1',
+        driverCode: 'DRV009',
+        driverName: 'Very Long Driver Name For Testing Wrapping Behavior',
+        vehicleId: 'v1',
+        vehicleRegistration: 'MH14XY9999',
+        vehicleName: 'Ashok Leyland Dost Plus Extra Long Model',
+        destination: 'Pune -> Nashik -> Surat',
+        destinations: const ['Pune', 'Nashik', 'Surat'],
+        exitAt: DateTime.utc(2026, 12, 4, 4, 30),
+        exitPhotoUrl: 'https://example.com/exit.jpg',
+        status: 'OUT',
+      );
+
+      final formatted = TripReportFormatter.formatForShare(trip);
+      expect(formatted, contains('Company ➜ Pune ➜ Nashik ➜ Surat'));
+      expect(formatted.split('\n').length, lessThanOrEqualTo(25));
     });
   });
 }

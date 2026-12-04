@@ -1,63 +1,149 @@
+import 'package:intl/intl.dart';
 import '../../models/trip.dart';
 import 'date_formatter.dart';
 
 class TripReportFormatter {
   TripReportFormatter._();
 
-  static String formatForShare(Trip trip) {
-    final buffer = StringBuffer()
-      ..writeln('FLEETREPORT — VEHICLE MOVEMENT REPORT')
-      ..writeln('----------------------------------------')
-      ..writeln('Driver: ${trip.driverName} (${trip.driverCode})')
-      ..writeln('Vehicle: ${trip.vehicleRegistration} (${trip.vehicleName})')
-      ..writeln('Destination: ${trip.destination}')
-      ..writeln('Status: ${trip.status}')
-      ..writeln('Exit Time: ${IstDateFormatter.formatDateTime(trip.exitAt)}');
+  static final NumberFormat _inNumber = NumberFormat('#,##0.##', 'en_IN');
 
-    if (trip.entryAt != null) {
-      buffer.writeln(
-        'Entry Time: ${IstDateFormatter.formatDateTime(trip.entryAt)}',
-      );
-    } else if (trip.expectedReturnAt != null) {
-      buffer.writeln(
-        'Expected Return: ${IstDateFormatter.formatDateTime(trip.expectedReturnAt)}',
-      );
-    }
+  static String formatNumber(num value) => _inNumber.format(value);
 
-    if (trip.distanceKm != null) {
-      buffer.writeln(
-        'Verified Distance: ${trip.distanceKm!.toStringAsFixed(1)} km',
-      );
-    } else if (trip.exitKm != null &&
+  static String _formatShortIst(DateTime? utcOrLocal) {
+    if (utcOrLocal == null) return '-';
+    final ist = utcOrLocal.toUtc().add(const Duration(hours: 5, minutes: 30));
+    return DateFormat('dd MMM yyyy, hh:mm a').format(ist);
+  }
+
+  static String? _formatDuration(DateTime start, DateTime? end) {
+    if (end == null) return null;
+    final diff = end.difference(start);
+    if (diff.isNegative) return null;
+    final hours = diff.inHours;
+    final minutes = diff.inMinutes.remainder(60);
+    return '${hours}h ${minutes}m';
+  }
+
+  static double? computeTotalDistance(Trip trip) {
+    if (trip.distanceKm != null) return trip.distanceKm;
+    if (trip.exitKm != null &&
         trip.entryKm != null &&
         trip.entryKm! >= trip.exitKm!) {
-      buffer.writeln(
-        'Distance: ${(trip.entryKm! - trip.exitKm!).toStringAsFixed(1)} km',
-      );
+      return trip.entryKm! - trip.exitKm!;
+    }
+    return null;
+  }
+
+  static double? computeFuelUsed(Trip trip) {
+    if (trip.startFuelLiters == null || trip.endFuelLiters == null) {
+      return null;
+    }
+    final refuel = trip.attachments.fold<double>(
+      0,
+      (sum, a) => sum + (a.refuelLiters ?? 0),
+    );
+    final used = trip.startFuelLiters! + refuel - trip.endFuelLiters!;
+    return used >= 0 ? used : null;
+  }
+
+  static String formatForShare(Trip trip) {
+    final stops = trip.routeStops.where((s) => s.trim().isNotEmpty).toList();
+    final routeLine =
+        ['Company', ...stops, if (trip.isCompleted) 'Company'].join(' ➜ ');
+
+    final buffer = StringBuffer()
+      ..writeln('🚛 *TRIP REPORT*')
+      ..writeln('━━━━━━━━━━━━━━━')
+      ..writeln('👤 *Driver:* ${trip.driverName} (${trip.driverCode})')
+      ..writeln(
+          '🚗 *Vehicle:* ${trip.vehicleRegistration} • ${trip.vehicleName}')
+      ..writeln()
+      ..writeln('📍 *Route*')
+      ..writeln(routeLine)
+      ..writeln()
+      ..writeln('🕐 *Time*')
+      ..writeln('🔴 Out: ${_formatShortIst(trip.exitAt)}');
+
+    if (trip.entryAt != null) {
+      buffer.writeln('🟢 In: ${_formatShortIst(trip.entryAt)}');
+      final dur = _formatDuration(trip.exitAt, trip.entryAt);
+      if (dur != null) {
+        buffer.writeln('⏱ Duration: $dur');
+      }
+    } else if (trip.expectedReturnAt != null) {
+      buffer.writeln('🟡 Expected: ${_formatShortIst(trip.expectedReturnAt)}');
     }
 
-    if (trip.startFuelLiters != null || trip.endFuelLiters != null) {
-      buffer.writeln(
-        'Fuel (L): Start ${trip.startFuelLiters?.toStringAsFixed(1) ?? '-'} L | End ${trip.endFuelLiters?.toStringAsFixed(1) ?? '-'} L',
-      );
+    final totalDistance = computeTotalDistance(trip);
+    if (trip.exitKm != null || trip.entryKm != null || totalDistance != null) {
+      buffer
+        ..writeln()
+        ..writeln('🛣 *Distance*');
+      if (trip.exitKm != null && trip.entryKm != null) {
+        buffer.writeln(
+          'Start: ${formatNumber(trip.exitKm!)} km | End: ${formatNumber(trip.entryKm!)} km',
+        );
+      } else if (trip.exitKm != null) {
+        buffer.writeln('Start: ${formatNumber(trip.exitKm!)} km');
+      }
+      if (totalDistance != null) {
+        buffer.writeln('📏 *Total: ${formatNumber(totalDistance)} km*');
+      }
     }
 
-    if (trip.manualAverage != null) {
-      buffer.writeln(
-        'Reported Avg: ${trip.manualAverage!.toStringAsFixed(2)} km/L',
-      );
-    } else if (trip.suggestedAverage != null) {
-      buffer.writeln(
-        'Suggested Avg: ${trip.suggestedAverage!.toStringAsFixed(2)} km/L',
-      );
+    final fuelUsed = computeFuelUsed(trip);
+    if (trip.startFuelLiters != null ||
+        trip.endFuelLiters != null ||
+        trip.manualAverage != null ||
+        trip.suggestedAverage != null) {
+      buffer
+        ..writeln()
+        ..writeln('⛽ *Fuel*');
+      final fuelParts = <String>[];
+      if (trip.startFuelLiters != null) {
+        fuelParts.add('Start: ${formatNumber(trip.startFuelLiters!)} L');
+      }
+      if (trip.endFuelLiters != null) {
+        fuelParts.add('End: ${formatNumber(trip.endFuelLiters!)} L');
+      }
+      if (fuelUsed != null) {
+        fuelParts.add('Used: ${formatNumber(fuelUsed)} L');
+      }
+      if (fuelParts.isNotEmpty) {
+        buffer.writeln(fuelParts.join(' | '));
+      }
+      if (trip.manualAverage != null && trip.suggestedAverage != null) {
+        buffer.writeln(
+          '📊 Avg: *${trip.manualAverage!.toStringAsFixed(1)} km/L* (suggested ${trip.suggestedAverage!.toStringAsFixed(1)})',
+        );
+      } else if (trip.manualAverage != null) {
+        buffer.writeln(
+          '📊 Avg: *${trip.manualAverage!.toStringAsFixed(1)} km/L*',
+        );
+      } else if (trip.suggestedAverage != null) {
+        buffer.writeln(
+          '📊 Suggested Avg: *${trip.suggestedAverage!.toStringAsFixed(1)} km/L*',
+        );
+      }
     }
 
     if (trip.attachments.isNotEmpty) {
       final labels = trip.attachments.map((a) => a.label).join(', ');
-      buffer.writeln('Slips/Photos: $labels');
+      buffer
+        ..writeln()
+        ..writeln('🧾 *Slips:* $labels (${trip.attachments.length})');
     }
 
-    buffer.write('----------------------------------------');
+    buffer
+      ..writeln('━━━━━━━━━━━━━━━')
+      ..write('_Generated by FleetReport_');
     return buffer.toString();
+  }
+
+  static String formatCaption(Trip trip) {
+    final totalDistance = computeTotalDistance(trip);
+    final distText =
+        totalDistance != null ? ' • ${formatNumber(totalDistance)} km' : '';
+    return '🚛 *${trip.vehicleRegistration}* (${trip.driverName})$distText\n📍 ${trip.routeStops.join(' ➜ ')}\n_Generated by FleetReport • ${IstDateFormatter.formatCompact(trip.entryAt ?? trip.exitAt)}_';
   }
 }

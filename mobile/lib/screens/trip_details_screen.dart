@@ -1,6 +1,8 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path_provider/path_provider.dart';
@@ -8,10 +10,14 @@ import 'package:share_plus/share_plus.dart';
 import '../core/theme/app_theme.dart';
 import '../core/utils/date_formatter.dart';
 import '../core/utils/report_formatter.dart';
+import '../core/utils/trip_pdf_generator.dart';
 import '../models/trip.dart';
 import '../providers/trip_provider.dart';
 import '../widgets/info_row.dart';
 import '../widgets/status_badge.dart';
+import '../widgets/trip_report_card.dart';
+
+enum _ShareMode { imageCard, text, pdf }
 
 class TripDetailsScreen extends ConsumerStatefulWidget {
   const TripDetailsScreen({
@@ -28,6 +34,7 @@ class TripDetailsScreen extends ConsumerStatefulWidget {
 }
 
 class _TripDetailsScreenState extends ConsumerState<TripDetailsScreen> {
+  final GlobalKey _cardBoundaryKey = GlobalKey();
   Trip? _trip;
   bool _isLoading = false;
   bool _isSharing = false;
@@ -53,42 +60,154 @@ class _TripDetailsScreenState extends ConsumerState<TripDetailsScreen> {
     }
   }
 
-  Future<void> _shareReport(Trip trip) async {
+  Future<List<XFile>> _downloadExtraPhotos(Trip trip,
+      {int maxFiles = 9}) async {
+    final files = <XFile>[];
+    final urls = <String>[
+      if (trip.exitPhotoUrl.isNotEmpty) trip.exitPhotoUrl,
+      if (trip.entryPhotoUrl != null && trip.entryPhotoUrl!.isNotEmpty)
+        trip.entryPhotoUrl!,
+      for (final s in trip.attachments)
+        if (s.photoUrl.isNotEmpty) s.photoUrl,
+    ];
+
+    final tempDir = await getTemporaryDirectory();
+    for (var i = 0; i < urls.length && files.length < maxFiles; i++) {
+      try {
+        final path = '${tempDir.path}/fleetreport_${trip.id}_photo_$i.jpg';
+        await Dio().download(urls[i], path);
+        if (File(path).existsSync()) {
+          files.add(XFile(path));
+        }
+      } catch (_) {
+        // Skip unreachable photo.
+      }
+    }
+    return files;
+  }
+
+  Future<XFile?> _renderCardPng(Trip trip) async {
+    final boundary = _cardBoundaryKey.currentContext?.findRenderObject()
+        as RenderRepaintBoundary?;
+    if (boundary == null) return null;
+    final image = await boundary.toImage(pixelRatio: 3.0);
+    final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+    if (byteData == null) return null;
+
+    final tempDir = await getTemporaryDirectory();
+    final file = File('${tempDir.path}/fleetreport_card_${trip.id}.png');
+    await file.writeAsBytes(byteData.buffer.asUint8List());
+    return XFile(file.path);
+  }
+
+  Future<void> _openShareSheet(Trip trip) async {
+    bool includePhotos = true;
+
+    final selection =
+        await showModalBottomSheet<({_ShareMode mode, bool includePhotos})>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Share Trip Report',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Include meter & slip photos'),
+                  subtitle: const Text('Up to 10 attachments'),
+                  value: includePhotos,
+                  onChanged: (v) => setSheetState(() => includePhotos = v),
+                ),
+                const Divider(),
+                ListTile(
+                  leading: const Icon(Icons.image_outlined,
+                      color: AppColors.primaryNavy),
+                  title: const Text('Share as Image Card'),
+                  subtitle:
+                      const Text('Branded PNG card + short WhatsApp caption'),
+                  onTap: () => Navigator.of(ctx).pop(
+                    (mode: _ShareMode.imageCard, includePhotos: includePhotos),
+                  ),
+                ),
+                ListTile(
+                  leading:
+                      const Icon(Icons.chat_outlined, color: AppColors.success),
+                  title: const Text('Share as Text'),
+                  subtitle: const Text('Clean formatted WhatsApp message'),
+                  onTap: () => Navigator.of(ctx).pop(
+                    (mode: _ShareMode.text, includePhotos: includePhotos),
+                  ),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.picture_as_pdf_outlined,
+                      color: AppColors.error),
+                  title: const Text('Share as PDF'),
+                  subtitle: const Text('A4 one-page report with photos'),
+                  onTap: () => Navigator.of(ctx).pop(
+                    (mode: _ShareMode.pdf, includePhotos: includePhotos),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (selection == null || !mounted) return;
+    await _executeShare(trip, selection.mode, selection.includePhotos);
+  }
+
+  Future<void> _executeShare(
+    Trip trip,
+    _ShareMode mode,
+    bool includePhotos,
+  ) async {
     if (_isSharing) return;
     setState(() => _isSharing = true);
 
-    final reportText = TripReportFormatter.formatForShare(trip);
-
     try {
-      final photoUrl =
-          (trip.entryPhotoUrl != null && trip.entryPhotoUrl!.isNotEmpty)
-              ? trip.entryPhotoUrl!
-              : trip.exitPhotoUrl;
-
-      XFile? photoXFile;
-      if (photoUrl.isNotEmpty) {
-        try {
-          final tempDir = await getTemporaryDirectory();
-          final filePath = '${tempDir.path}/fleetreport_${trip.id}.jpg';
-          await Dio().download(photoUrl, filePath);
-          if (File(filePath).existsSync()) {
-            photoXFile = XFile(filePath);
-          }
-        } catch (_) {
-          // If image download fails, fall back cleanly to text-only share.
+      final subject = 'FleetReport — ${trip.vehicleRegistration}';
+      if (mode == _ShareMode.imageCard) {
+        final cardFile = await _renderCardPng(trip);
+        final files = <XFile>[
+          if (cardFile != null) cardFile,
+          if (includePhotos)
+            ...await _downloadExtraPhotos(trip,
+                maxFiles: cardFile != null ? 9 : 10),
+        ];
+        final caption = TripReportFormatter.formatCaption(trip);
+        if (files.isNotEmpty) {
+          await Share.shareXFiles(files, text: caption, subject: subject);
+        } else {
+          await Share.share(caption, subject: subject);
         }
-      }
-
-      if (photoXFile != null) {
-        await Share.shareXFiles(
-          [photoXFile],
-          text: reportText,
-          subject: 'FleetReport — ${trip.vehicleRegistration}',
-        );
+      } else if (mode == _ShareMode.text) {
+        final text = TripReportFormatter.formatForShare(trip);
+        if (includePhotos) {
+          final files = await _downloadExtraPhotos(trip, maxFiles: 10);
+          if (files.isNotEmpty) {
+            await Share.shareXFiles(files, text: text, subject: subject);
+            return;
+          }
+        }
+        await Share.share(text, subject: subject);
       } else {
-        await Share.share(
-          reportText,
-          subject: 'FleetReport — ${trip.vehicleRegistration}',
+        final pdfFile = await TripPdfGenerator.generateTripPdf(
+          trip,
+          includePhotos: includePhotos,
+        );
+        await Share.shareXFiles(
+          [XFile(pdfFile.path)],
+          text: TripReportFormatter.formatCaption(trip),
+          subject: subject,
         );
       }
     } catch (_) {
@@ -102,9 +221,7 @@ class _TripDetailsScreenState extends ConsumerState<TripDetailsScreen> {
         );
       }
     } finally {
-      if (mounted) {
-        setState(() => _isSharing = false);
-      }
+      if (mounted) setState(() => _isSharing = false);
     }
   }
 
@@ -154,6 +271,13 @@ class _TripDetailsScreenState extends ConsumerState<TripDetailsScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        Center(
+                          child: RepaintBoundary(
+                            key: _cardBoundaryKey,
+                            child: TripReportCard(trip: trip),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
                         Card(
                           child: Padding(
                             padding: const EdgeInsets.all(18),
@@ -269,7 +393,7 @@ class _TripDetailsScreenState extends ConsumerState<TripDetailsScreen> {
                         const SizedBox(height: 20),
                         ElevatedButton.icon(
                           onPressed:
-                              _isSharing ? null : () => _shareReport(trip),
+                              _isSharing ? null : () => _openShareSheet(trip),
                           icon: _isSharing
                               ? const SizedBox(
                                   width: 18,
@@ -281,7 +405,7 @@ class _TripDetailsScreenState extends ConsumerState<TripDetailsScreen> {
                                   ),
                                 )
                               : const Icon(Icons.share_rounded, size: 20),
-                          label: const Text('Share Report (WhatsApp / Apps)'),
+                          label: const Text('Share Report (WhatsApp / PDF)'),
                         ),
                         const SizedBox(height: 10),
                         OutlinedButton(
