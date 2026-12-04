@@ -20,21 +20,39 @@ function serializeTrip(tripDoc) {
         }
       : { id: trip.vehicle ? trip.vehicle.toString() : null };
 
+  const destinations =
+    Array.isArray(trip.destinations) && trip.destinations.length > 0
+      ? trip.destinations
+      : trip.destination
+        ? [trip.destination]
+        : [];
+
   return {
     id: trip._id.toString(),
     driver: driverObj,
     vehicle: vehicleObj,
     destination: trip.destination,
-    expectedReturnAt: trip.expectedReturnAt,
+    destinations,
+    expectedReturnAt: trip.expectedReturnAt ?? null,
     exitAt: trip.exitAt,
     exitPhotoUrl: trip.exitPhotoUrl,
     exitKm: trip.exitKm ?? null,
     exitFuelReading: trip.exitFuelReading ?? null,
+    startFuelLiters: trip.startFuelLiters ?? null,
     exitReadingVerified: Boolean(trip.exitReadingVerified),
     entryAt: trip.entryAt ?? null,
     entryPhotoUrl: trip.entryPhotoUrl ?? null,
     entryKm: trip.entryKm ?? null,
     entryFuelReading: trip.entryFuelReading ?? null,
+    endFuelLiters: trip.endFuelLiters ?? null,
+    suggestedAverage: trip.suggestedAverage ?? null,
+    manualAverage: trip.manualAverage ?? null,
+    attachments: Array.isArray(trip.attachments)
+      ? trip.attachments.map((a) => ({
+          label: a.label,
+          photoUrl: a.photoUrl,
+        }))
+      : [],
     entryReadingVerified: Boolean(trip.entryReadingVerified),
     distanceKm: trip.distanceKm ?? null,
     status: trip.status,

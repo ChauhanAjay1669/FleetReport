@@ -189,23 +189,52 @@ class _TripDetailsScreenState extends ConsumerState<TripDetailsScreen> {
                                 ),
                                 InfoRow(
                                   icon: Icons.place_outlined,
-                                  label: 'Destination',
-                                  value: trip.destination,
+                                  label: 'Route',
+                                  value: trip.routeStops.join(' -> '),
                                 ),
                                 InfoRow(
                                   icon: Icons.logout_rounded,
-                                  label: 'Exit Time (IST)',
+                                  label: 'Company Departure (IST)',
                                   value: IstDateFormatter.formatDateTime(
                                     trip.exitAt,
                                   ),
                                 ),
                                 InfoRow(
                                   icon: Icons.login_rounded,
-                                  label: 'Entry Time (IST)',
+                                  label: 'Company Arrival (IST)',
                                   value: IstDateFormatter.formatDateTime(
                                     trip.entryAt,
                                   ),
                                 ),
+                                if (trip.exitKm != null || trip.entryKm != null)
+                                  InfoRow(
+                                    icon: Icons.speed_outlined,
+                                    label: 'Odometer (KM)',
+                                    value:
+                                        'Start: ${trip.exitKm ?? '-'}  |  End: ${trip.entryKm ?? '-'}',
+                                  ),
+                                if (trip.startFuelLiters != null ||
+                                    trip.endFuelLiters != null)
+                                  InfoRow(
+                                    icon: Icons.local_gas_station_outlined,
+                                    label: 'Fuel (Liters)',
+                                    value:
+                                        'Start: ${trip.startFuelLiters ?? '-'} L  |  End: ${trip.endFuelLiters ?? '-'} L',
+                                  ),
+                                if (trip.suggestedAverage != null)
+                                  InfoRow(
+                                    icon: Icons.auto_awesome_outlined,
+                                    label: 'Suggested Average',
+                                    value:
+                                        '${trip.suggestedAverage!.toStringAsFixed(2)} km/L',
+                                  ),
+                                if (trip.manualAverage != null)
+                                  InfoRow(
+                                    icon: Icons.calculate_outlined,
+                                    label: 'Reported Average',
+                                    value:
+                                        '${trip.manualAverage!.toStringAsFixed(2)} km/L',
+                                  ),
                                 if (trip.distanceKm != null)
                                   InfoRow(
                                     icon: Icons.route_outlined,
@@ -228,6 +257,13 @@ class _TripDetailsScreenState extends ConsumerState<TripDetailsScreen> {
                           _PhotoSection(
                             title: 'Entry Meter Photograph',
                             imageUrl: trip.entryPhotoUrl!,
+                          ),
+                        ],
+                        for (final slip in trip.attachments) ...[
+                          const SizedBox(height: 14),
+                          _PhotoSection(
+                            title: slip.label,
+                            imageUrl: slip.photoUrl,
                           ),
                         ],
                         const SizedBox(height: 20),

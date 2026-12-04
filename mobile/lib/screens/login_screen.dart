@@ -13,12 +13,15 @@ class LoginScreen extends ConsumerStatefulWidget {
 class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _driverIdController = TextEditingController();
+  final _nameController = TextEditingController();
   final _pinController = TextEditingController();
   bool _obscurePin = true;
+  bool _isSignUp = false;
 
   @override
   void dispose() {
     _driverIdController.dispose();
+    _nameController.dispose();
     _pinController.dispose();
     super.dispose();
   }
@@ -26,10 +29,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    await ref.read(authProvider.notifier).login(
-          driverId: _driverIdController.text,
-          pin: _pinController.text,
-        );
+    if (_isSignUp) {
+      await ref.read(authProvider.notifier).signUp(
+            driverId: _driverIdController.text,
+            name: _nameController.text,
+            pin: _pinController.text,
+          );
+    } else {
+      await ref.read(authProvider.notifier).login(
+            driverId: _driverIdController.text,
+            pin: _pinController.text,
+          );
+    }
   }
 
   @override
@@ -80,9 +91,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ],
                   ),
                   const SizedBox(height: 20),
-                  const Text(
-                    'Driver Sign In',
-                    style: TextStyle(
+                  Text(
+                    _isSignUp ? 'Driver Sign Up' : 'Driver Sign In',
+                    style: const TextStyle(
                       color: Colors.white,
                       fontSize: 24,
                       fontWeight: FontWeight.w700,
@@ -91,7 +102,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Use your company-issued Driver ID and PIN to continue.',
+                    _isSignUp
+                        ? 'Create your driver account to start logging trips.'
+                        : 'Use your Driver ID and PIN to continue.',
                     style: TextStyle(
                       color: Colors.white.withValues(alpha: 0.78),
                       fontSize: 14,
@@ -159,9 +172,33 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               if (value == null || value.trim().isEmpty) {
                                 return 'Please enter your Driver ID.';
                               }
+                              if (_isSignUp && value.trim().length < 3) {
+                                return 'Driver ID must be at least 3 characters.';
+                              }
                               return null;
                             },
                           ),
+                          if (_isSignUp) ...[
+                            const SizedBox(height: 16),
+                            TextFormField(
+                              controller: _nameController,
+                              textCapitalization: TextCapitalization.words,
+                              textInputAction: TextInputAction.next,
+                              enabled: !authState.isLoading,
+                              decoration: const InputDecoration(
+                                labelText: 'Full Name',
+                                hintText: 'e.g. Rajesh Kumar',
+                                prefixIcon: Icon(Icons.person_outline_rounded),
+                              ),
+                              validator: (value) {
+                                if (!_isSignUp) return null;
+                                if (value == null || value.trim().length < 2) {
+                                  return 'Please enter your full name.';
+                                }
+                                return null;
+                              },
+                            ),
+                          ],
                           const SizedBox(height: 16),
                           TextFormField(
                             controller: _pinController,
@@ -211,15 +248,26 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                       ),
                                     ),
                                   )
-                                : const Text('Sign In'),
+                                : Text(
+                                    _isSignUp
+                                        ? 'Create Driver Account'
+                                        : 'Sign In',
+                                  ),
                           ),
-                          const SizedBox(height: 14),
-                          const Text(
-                            'Accounts are managed by your fleet administrator. Contact operations if you forgot your PIN.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: AppColors.secondaryText,
+                          const SizedBox(height: 12),
+                          TextButton(
+                            onPressed: authState.isLoading
+                                ? null
+                                : () {
+                                    ref
+                                        .read(authProvider.notifier)
+                                        .clearError();
+                                    setState(() => _isSignUp = !_isSignUp);
+                                  },
+                            child: Text(
+                              _isSignUp
+                                  ? 'Already have an account? Sign In'
+                                  : 'New driver? Create an account (Sign Up)',
                             ),
                           ),
                         ],

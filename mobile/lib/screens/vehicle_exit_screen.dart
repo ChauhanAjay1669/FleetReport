@@ -18,14 +18,18 @@ class VehicleExitScreen extends ConsumerStatefulWidget {
 
 class _VehicleExitScreenState extends ConsumerState<VehicleExitScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _destinationController = TextEditingController();
+  final _vehicleSearchController = TextEditingController();
+  final List<TextEditingController> _destinationControllers = [
+    TextEditingController(),
+  ];
   final _exitKmController = TextEditingController();
   final _exitFuelController = TextEditingController();
+  final _startFuelLitersController = TextEditingController();
   final _picker = ImagePicker();
 
   String? _selectedVehicleId;
-  DateTime? _expectedDate;
-  TimeOfDay? _expectedTime;
+  String _vehicleSearchQuery = '';
+  DateTime _departureTime = DateTime.now();
   File? _photoFile;
   String? _localError;
 
@@ -42,9 +46,13 @@ class _VehicleExitScreenState extends ConsumerState<VehicleExitScreen> {
 
   @override
   void dispose() {
-    _destinationController.dispose();
+    _vehicleSearchController.dispose();
+    for (final c in _destinationControllers) {
+      c.dispose();
+    }
     _exitKmController.dispose();
     _exitFuelController.dispose();
+    _startFuelLitersController.dispose();
     super.dispose();
   }
 
@@ -71,38 +79,118 @@ class _VehicleExitScreenState extends ConsumerState<VehicleExitScreen> {
     }
   }
 
-  Future<void> _pickReturnDate() async {
+  Future<void> _pickDepartureDate() async {
     final now = DateTime.now();
     final picked = await showDatePicker(
       context: context,
-      initialDate: _expectedDate ?? now,
-      firstDate: now,
-      lastDate: now.add(const Duration(days: 60)),
+      initialDate: _departureTime,
+      firstDate: now.subtract(const Duration(days: 7)),
+      lastDate: now.add(const Duration(days: 1)),
     );
     if (picked != null && mounted) {
-      setState(() => _expectedDate = picked);
+      setState(() {
+        _departureTime = DateTime(
+          picked.year,
+          picked.month,
+          picked.day,
+          _departureTime.hour,
+          _departureTime.minute,
+        );
+      });
     }
   }
 
-  Future<void> _pickReturnTime() async {
+  Future<void> _pickDepartureTime() async {
     final picked = await showTimePicker(
       context: context,
-      initialTime: _expectedTime ?? TimeOfDay.now(),
+      initialTime: TimeOfDay.fromDateTime(_departureTime),
     );
     if (picked != null && mounted) {
-      setState(() => _expectedTime = picked);
+      setState(() {
+        _departureTime = DateTime(
+          _departureTime.year,
+          _departureTime.month,
+          _departureTime.day,
+          picked.hour,
+          picked.minute,
+        );
+      });
     }
   }
 
-  DateTime? get _combinedExpectedReturn {
-    if (_expectedDate == null || _expectedTime == null) return null;
-    return DateTime(
-      _expectedDate!.year,
-      _expectedDate!.month,
-      _expectedDate!.day,
-      _expectedTime!.hour,
-      _expectedTime!.minute,
+  Future<void> _showAddVehicleDialog() async {
+    final regController = TextEditingController();
+    final modelController = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Add Shared Vehicle'),
+        content: Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: regController,
+                textCapitalization: TextCapitalization.characters,
+                decoration: const InputDecoration(
+                  labelText: 'Vehicle Number *',
+                  hintText: 'e.g. GJ01AB1234',
+                ),
+                validator: (v) => (v == null || v.trim().length < 4)
+                    ? 'Enter valid vehicle number'
+                    : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: modelController,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Model Name *',
+                  hintText: 'e.g. Tata Ace Gold',
+                ),
+                validator: (v) => (v == null || v.trim().length < 2)
+                    ? 'Enter vehicle model name'
+                    : null,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              if (formKey.currentState?.validate() ?? false) {
+                Navigator.of(ctx).pop(true);
+              }
+            },
+            style: ElevatedButton.styleFrom(minimumSize: const Size(100, 42)),
+            child: const Text('Add'),
+          ),
+        ],
+      ),
     );
+
+    if (confirmed == true && mounted) {
+      final vehicle = await ref.read(tripProvider.notifier).createVehicle(
+            registrationNumber: regController.text,
+            vehicleName: modelController.text,
+          );
+      if (vehicle != null && mounted) {
+        setState(() {
+          _selectedVehicleId = vehicle.id;
+          _vehicleSearchQuery = '';
+          _vehicleSearchController.clear();
+        });
+      }
+    }
+    regController.dispose();
+    modelController.dispose();
   }
 
   Future<void> _submit() async {
@@ -116,11 +204,12 @@ class _VehicleExitScreenState extends ConsumerState<VehicleExitScreen> {
       return;
     }
 
-    final expectedReturn = _combinedExpectedReturn;
-    if (expectedReturn == null) {
-      setState(
-        () => _localError = 'Please select expected return date and time.',
-      );
+    final stops = _destinationControllers
+        .map((c) => c.text.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    if (stops.isEmpty) {
+      setState(() => _localError = 'Please enter at least one destination.');
       return;
     }
 
@@ -133,11 +222,12 @@ class _VehicleExitScreenState extends ConsumerState<VehicleExitScreen> {
 
     final trip = await ref.read(tripProvider.notifier).submitExit(
           vehicleId: _selectedVehicleId!,
-          destination: _destinationController.text,
-          expectedReturnAt: expectedReturn,
+          destinations: stops,
+          exitAt: _departureTime,
           photoFile: _photoFile!,
           exitKm: _exitKmController.text,
           exitFuelReading: _exitFuelController.text,
+          startFuelLiters: _startFuelLitersController.text,
         );
 
     if (trip != null && mounted) {
@@ -148,9 +238,18 @@ class _VehicleExitScreenState extends ConsumerState<VehicleExitScreen> {
   @override
   Widget build(BuildContext context) {
     final tripState = ref.watch(tripProvider);
-    final vehicles = tripState.availableVehicles;
+    final q = _vehicleSearchQuery.trim().toLowerCase();
+    final filteredVehicles = tripState.availableVehicles.where((v) {
+      if (q.isEmpty) return true;
+      return v.registrationNumber.toLowerCase().contains(q) ||
+          v.vehicleName.toLowerCase().contains(q);
+    }).toList();
+
+    final dropdownValue =
+        filteredVehicles.any((v) => v.id == _selectedVehicleId)
+            ? _selectedVehicleId
+            : null;
     final errorToShow = _localError ?? tripState.errorMessage;
-    final expectedReturn = _combinedExpectedReturn;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Vehicle Exit Report')),
@@ -197,13 +296,48 @@ class _VehicleExitScreenState extends ConsumerState<VehicleExitScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'Trip Details',
-                          style: Theme.of(context).textTheme.titleMedium,
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'Vehicle & Route',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            TextButton.icon(
+                              onPressed: tripState.isSubmitting
+                                  ? null
+                                  : _showAddVehicleDialog,
+                              icon: const Icon(Icons.add_circle_outline,
+                                  size: 18),
+                              label: const Text('Add Vehicle'),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 14),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: _vehicleSearchController,
+                          enabled: !tripState.isSubmitting,
+                          onChanged: (val) =>
+                              setState(() => _vehicleSearchQuery = val),
+                          decoration: InputDecoration(
+                            labelText: 'Search Vehicle No / Model',
+                            hintText: 'Type MH12 or Tata Ace...',
+                            prefixIcon: const Icon(Icons.search_rounded),
+                            suffixIcon: _vehicleSearchQuery.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.clear_rounded),
+                                    onPressed: () {
+                                      _vehicleSearchController.clear();
+                                      setState(() => _vehicleSearchQuery = '');
+                                    },
+                                  )
+                                : null,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
                         DropdownButtonFormField<String>(
-                          initialValue: _selectedVehicleId,
+                          key: ValueKey('${filteredVehicles.length}_$q'),
+                          initialValue: dropdownValue,
                           isExpanded: true,
                           decoration: InputDecoration(
                             labelText: 'Select Vehicle *',
@@ -229,7 +363,7 @@ class _VehicleExitScreenState extends ConsumerState<VehicleExitScreen> {
                                             .loadAvailableVehicles(),
                                   ),
                           ),
-                          items: vehicles
+                          items: filteredVehicles
                               .map(
                                 (v) => DropdownMenuItem<String>(
                                   value: v.id,
@@ -248,37 +382,97 @@ class _VehicleExitScreenState extends ConsumerState<VehicleExitScreen> {
                               ? 'Please select an available vehicle.'
                               : null,
                         ),
-                        const SizedBox(height: 14),
-                        TextFormField(
-                          controller: _destinationController,
-                          enabled: !tripState.isSubmitting,
-                          textCapitalization: TextCapitalization.sentences,
-                          decoration: const InputDecoration(
-                            labelText: 'Destination *',
-                            hintText: 'e.g. Pune Central Warehouse',
-                            prefixIcon: Icon(Icons.place_outlined),
-                          ),
-                          validator: (val) {
-                            if (val == null || val.trim().isEmpty) {
-                              return 'Please enter the destination.';
-                            }
-                            return null;
-                          },
+                        const SizedBox(height: 16),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'Destinations (Multiple Stops) *',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13.5,
+                              ),
+                            ),
+                            TextButton.icon(
+                              onPressed: tripState.isSubmitting ||
+                                      _destinationControllers.length >= 10
+                                  ? null
+                                  : () => setState(() => _destinationControllers
+                                      .add(TextEditingController())),
+                              icon: const Icon(Icons.add_location_alt_outlined,
+                                  size: 18),
+                              label: const Text('Add Stop'),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 14),
+                        ...List.generate(_destinationControllers.length, (i) {
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: TextFormField(
+                                    controller: _destinationControllers[i],
+                                    enabled: !tripState.isSubmitting,
+                                    textCapitalization:
+                                        TextCapitalization.words,
+                                    decoration: InputDecoration(
+                                      labelText: i == 0
+                                          ? 'Destination 1 *'
+                                          : 'Destination ${i + 1}',
+                                      hintText: 'e.g. Ahmedabad / Vadodara',
+                                      prefixIcon:
+                                          const Icon(Icons.place_outlined),
+                                    ),
+                                    validator: i == 0
+                                        ? (val) => (val == null ||
+                                                val.trim().isEmpty)
+                                            ? 'Please enter at least 1 destination.'
+                                            : null
+                                        : null,
+                                  ),
+                                ),
+                                if (_destinationControllers.length > 1)
+                                  IconButton(
+                                    icon: const Icon(
+                                      Icons.remove_circle_outline,
+                                      color: AppColors.error,
+                                    ),
+                                    onPressed: tripState.isSubmitting
+                                        ? null
+                                        : () {
+                                            setState(() {
+                                              final removed =
+                                                  _destinationControllers
+                                                      .removeAt(i);
+                                              removed.dispose();
+                                            });
+                                          },
+                                  ),
+                              ],
+                            ),
+                          );
+                        }),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'Company Departure Time (Company se jane ka time)',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
                         Row(
                           children: [
                             Expanded(
                               child: OutlinedButton.icon(
                                 onPressed: tripState.isSubmitting
                                     ? null
-                                    : _pickReturnDate,
+                                    : _pickDepartureDate,
                                 icon: const Icon(Icons.calendar_today_outlined,
                                     size: 18),
                                 label: Text(
-                                  _expectedDate == null
-                                      ? 'Return Date *'
-                                      : '${_expectedDate!.day.toString().padLeft(2, '0')}/${_expectedDate!.month.toString().padLeft(2, '0')}/${_expectedDate!.year}',
+                                  '${_departureTime.day.toString().padLeft(2, '0')}/${_departureTime.month.toString().padLeft(2, '0')}/${_departureTime.year}',
                                 ),
                               ),
                             ),
@@ -287,28 +481,25 @@ class _VehicleExitScreenState extends ConsumerState<VehicleExitScreen> {
                               child: OutlinedButton.icon(
                                 onPressed: tripState.isSubmitting
                                     ? null
-                                    : _pickReturnTime,
+                                    : _pickDepartureTime,
                                 icon: const Icon(Icons.access_time_rounded,
                                     size: 18),
                                 label: Text(
-                                  _expectedTime == null
-                                      ? 'Return Time *'
-                                      : _expectedTime!.format(context),
+                                  TimeOfDay.fromDateTime(_departureTime)
+                                      .format(context),
                                 ),
                               ),
                             ),
                           ],
                         ),
-                        if (expectedReturn != null) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            'Expected return: ${IstDateFormatter.formatDateTime(expectedReturn)}',
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              color: AppColors.secondaryText,
-                            ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Selected: ${IstDateFormatter.formatDateTime(_departureTime)} • 8h reminder auto-scheduled',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.secondaryText,
                           ),
-                        ],
+                        ),
                       ],
                     ),
                   ),
@@ -333,7 +524,7 @@ class _VehicleExitScreenState extends ConsumerState<VehicleExitScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Optional Readings (Manually Entered)',
+                          'Odometer & Starting Fuel (Optional)',
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                         const SizedBox(height: 12),
@@ -343,7 +534,7 @@ class _VehicleExitScreenState extends ConsumerState<VehicleExitScreen> {
                           keyboardType: const TextInputType.numberWithOptions(
                               decimal: true),
                           decoration: const InputDecoration(
-                            labelText: 'Exit Odometer KM (Optional)',
+                            labelText: 'Starting KM (Odometer)',
                             hintText: 'e.g. 24510',
                             prefixIcon: Icon(Icons.speed_outlined),
                           ),
@@ -359,12 +550,33 @@ class _VehicleExitScreenState extends ConsumerState<VehicleExitScreen> {
                         ),
                         const SizedBox(height: 12),
                         TextFormField(
+                          controller: _startFuelLitersController,
+                          enabled: !tripState.isSubmitting,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: const InputDecoration(
+                            labelText: 'Starting Fuel (Liters)',
+                            hintText: 'e.g. 25.0',
+                            prefixIcon: Icon(Icons.local_gas_station_outlined),
+                          ),
+                          validator: (val) {
+                            if (val != null && val.trim().isNotEmpty) {
+                              final parsed = double.tryParse(val.trim());
+                              if (parsed == null || parsed < 0) {
+                                return 'Enter valid fuel liters.';
+                              }
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
                           controller: _exitFuelController,
                           enabled: !tripState.isSubmitting,
                           decoration: const InputDecoration(
-                            labelText: 'Fuel Level (Optional)',
+                            labelText: 'Fuel Gauge Note (Optional)',
                             hintText: 'e.g. 3/4 or Full',
-                            prefixIcon: Icon(Icons.local_gas_station_outlined),
+                            prefixIcon: Icon(Icons.notes_outlined),
                           ),
                         ),
                       ],

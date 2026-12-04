@@ -21,11 +21,15 @@ const tripSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
-      maxlength: 200,
+      maxlength: 500,
+    },
+    destinations: {
+      type: [String],
+      default: [],
     },
     expectedReturnAt: {
       type: Date,
-      required: true,
+      default: null,
     },
     exitAt: {
       type: Date,
@@ -48,6 +52,11 @@ const tripSchema = new mongoose.Schema(
       type: String,
       trim: true,
       maxlength: 40,
+      default: null,
+    },
+    startFuelLiters: {
+      type: Number,
+      min: 0,
       default: null,
     },
     exitReadingVerified: {
@@ -76,6 +85,31 @@ const tripSchema = new mongoose.Schema(
       trim: true,
       maxlength: 40,
       default: null,
+    },
+    endFuelLiters: {
+      type: Number,
+      min: 0,
+      default: null,
+    },
+    suggestedAverage: {
+      type: Number,
+      min: 0,
+      default: null,
+    },
+    manualAverage: {
+      type: Number,
+      min: 0,
+      default: null,
+    },
+    attachments: {
+      type: [
+        {
+          label: { type: String, required: true, trim: true, maxlength: 80 },
+          photoUrl: { type: String, required: true },
+          cloudinaryPublicId: { type: String, required: true },
+        },
+      ],
+      default: [],
     },
     entryReadingVerified: {
       type: Boolean,

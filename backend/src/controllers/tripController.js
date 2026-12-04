@@ -5,21 +5,83 @@ const AppError = require('../utils/AppError');
 const { uploadMeterPhoto, deleteMeterPhoto } = require('../services/cloudinaryService');
 const { serializeTrip } = require('../utils/tripSerializer');
 
-function parseOptionalNumber(rawValue) {
+function parseOptionalNumber(rawValue, errorMessage = 'Reading must be a valid non-negative number.') {
   if (rawValue === undefined || rawValue === null || String(rawValue).trim() === '') {
     return null;
   }
   const num = Number(rawValue);
   if (!Number.isFinite(num) || num < 0) {
-    throw new AppError('Odometer reading must be a valid non-negative number.', 400, 'INVALID_ODOMETER');
+    throw new AppError(errorMessage, 400, 'INVALID_ODOMETER');
   }
   return num;
+}
+
+function parseDestinations(rawDestinations, rawDestination) {
+  let list = [];
+  if (Array.isArray(rawDestinations)) {
+    list = rawDestinations;
+  } else if (typeof rawDestinations === 'string' && rawDestinations.trim()) {
+    const trimmed = rawDestinations.trim();
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) list = parsed;
+      } catch {
+        list = [trimmed];
+      }
+    } else {
+      list = trimmed.split(',').map((s) => s.trim());
+    }
+  } else if (rawDestination && String(rawDestination).trim()) {
+    list = [String(rawDestination).trim()];
+  }
+
+  return list
+    .map((s) => String(s || '').trim())
+    .filter(Boolean)
+    .slice(0, 10);
+}
+
+function parseExtraLabels(rawLabels) {
+  if (!rawLabels) return [];
+  if (Array.isArray(rawLabels)) {
+    return rawLabels.map((s) => String(s || '').trim());
+  }
+  if (typeof rawLabels === 'string') {
+    const trimmed = rawLabels.trim();
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          return parsed.map((s) => String(s || '').trim());
+        }
+      } catch {
+        return [trimmed];
+      }
+    }
+    return [trimmed];
+  }
+  return [];
 }
 
 async function submitExit(req, res, next) {
   let uploadedPhoto = null;
   try {
-    const { vehicleId, destination, expectedReturnAt, exitKm, exitFuelReading } = req.body;
+    const {
+      vehicleId,
+      destination,
+      destinations: rawDestinations,
+      expectedReturnAt,
+      exitAt,
+      exitKm,
+      exitFuelReading,
+      startFuelLiters,
+    } = req.body;
+
+    const destinations = parseDestinations(rawDestinations, destination);
+    if (destinations.length === 0) {
+      return next(new AppError('At least one destination is required.', 400, 'VALIDATION_ERROR'));
+    }
 
     const existingDriverTrip = await Trip.findOne({
       driver: req.driver._id,
@@ -56,27 +118,46 @@ async function submitExit(req, res, next) {
       );
     }
 
-    const parsedExpectedReturn = new Date(expectedReturnAt);
-    if (Number.isNaN(parsedExpectedReturn.getTime())) {
-      return next(new AppError('Invalid expected return date/time.', 400, 'VALIDATION_ERROR'));
+    let parsedExpectedReturn = null;
+    if (expectedReturnAt && String(expectedReturnAt).trim() !== '') {
+      parsedExpectedReturn = new Date(expectedReturnAt);
+      if (Number.isNaN(parsedExpectedReturn.getTime())) {
+        return next(new AppError('Invalid expected return date/time.', 400, 'VALIDATION_ERROR'));
+      }
     }
 
-    const parsedExitKm = parseOptionalNumber(exitKm);
+    let parsedExitTime = new Date();
+    if (exitAt && String(exitAt).trim() !== '') {
+      parsedExitTime = new Date(exitAt);
+      if (Number.isNaN(parsedExitTime.getTime())) {
+        return next(new AppError('Invalid departure date/time.', 400, 'VALIDATION_ERROR'));
+      }
+    }
+
+    const parsedExitKm = parseOptionalNumber(
+      exitKm,
+      'Odometer reading must be a valid non-negative number.'
+    );
+    const parsedStartFuel = parseOptionalNumber(
+      startFuelLiters,
+      'Starting fuel liters must be a valid non-negative number.'
+    );
     const cleanedFuel = exitFuelReading ? String(exitFuelReading).trim() : null;
 
     uploadedPhoto = await uploadMeterPhoto(req.file.buffer, 'fleetreport/exit');
 
-    const serverExitTime = new Date();
     const createdTrip = await Trip.create({
       driver: req.driver._id,
       vehicle: vehicle._id,
-      destination: String(destination).trim(),
+      destination: destinations.join(' -> ').slice(0, 500),
+      destinations,
       expectedReturnAt: parsedExpectedReturn,
-      exitAt: serverExitTime,
+      exitAt: parsedExitTime,
       exitPhotoUrl: uploadedPhoto.url,
       exitPhotoPublicId: uploadedPhoto.publicId,
       exitKm: parsedExitKm,
       exitFuelReading: cleanedFuel,
+      startFuelLiters: parsedStartFuel,
       exitReadingVerified: false,
       status: TRIP_STATUS.OUT,
     });
@@ -95,6 +176,61 @@ async function submitExit(req, res, next) {
     if (uploadedPhoto && uploadedPhoto.publicId) {
       await deleteMeterPhoto(uploadedPhoto.publicId);
     }
+    return next(err);
+  }
+}
+
+async function addDestination(req, res, next) {
+  try {
+    const newStop = String(req.body.destination || '').trim();
+    if (!newStop) {
+      return next(new AppError('Destination stop is required.', 400, 'VALIDATION_ERROR'));
+    }
+
+    const trip = await Trip.findById(req.params.id);
+    if (!trip) {
+      return next(new AppError('Trip not found.', 404, 'TRIP_NOT_FOUND'));
+    }
+    if (trip.driver.toString() !== req.driver._id.toString()) {
+      return next(
+        new AppError('You are not authorized to modify this trip.', 403, 'FORBIDDEN')
+      );
+    }
+    if (trip.status !== TRIP_STATUS.OUT) {
+      return next(
+        new AppError('Cannot add destination to a completed trip.', 400, 'TRIP_COMPLETED')
+      );
+    }
+
+    const currentStops =
+      Array.isArray(trip.destinations) && trip.destinations.length > 0
+        ? [...trip.destinations]
+        : trip.destination
+          ? [trip.destination]
+          : [];
+
+    if (currentStops.length >= 10) {
+      return next(
+        new AppError('Maximum 10 destinations allowed per trip.', 400, 'MAX_DESTINATIONS')
+      );
+    }
+
+    currentStops.push(newStop);
+    trip.destinations = currentStops;
+    trip.destination = currentStops.join(' -> ').slice(0, 500);
+    await trip.save();
+
+    const populated = await Trip.findById(trip._id)
+      .populate('driver', 'driverId name')
+      .populate('vehicle', 'registrationNumber vehicleName');
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        trip: serializeTrip(populated),
+      },
+    });
+  } catch (err) {
     return next(err);
   }
 }
@@ -129,9 +265,16 @@ async function getActiveTrip(req, res, next) {
 }
 
 async function submitEntry(req, res, next) {
-  let uploadedPhoto = null;
+  const uploadedPublicIds = [];
   try {
-    const { entryKm, entryFuelReading } = req.body;
+    const {
+      entryKm,
+      entryFuelReading,
+      entryAt,
+      endFuelLiters,
+      manualAverage,
+      extraLabels: rawExtraLabels,
+    } = req.body;
 
     const activeTrip = await Trip.findOne({
       driver: req.driver._id,
@@ -144,7 +287,10 @@ async function submitEntry(req, res, next) {
       );
     }
 
-    const parsedEntryKm = parseOptionalNumber(entryKm);
+    const parsedEntryKm = parseOptionalNumber(
+      entryKm,
+      'Odometer reading must be a valid non-negative number.'
+    );
     if (
       parsedEntryKm !== null &&
       activeTrip.exitKm !== null &&
@@ -159,10 +305,64 @@ async function submitEntry(req, res, next) {
       );
     }
 
-    const cleanedFuel = entryFuelReading ? String(entryFuelReading).trim() : null;
-    uploadedPhoto = await uploadMeterPhoto(req.file.buffer, 'fleetreport/entry');
+    let parsedEntryTime = new Date();
+    if (entryAt && String(entryAt).trim() !== '') {
+      parsedEntryTime = new Date(entryAt);
+      if (Number.isNaN(parsedEntryTime.getTime())) {
+        return next(new AppError('Invalid arrival date/time.', 400, 'VALIDATION_ERROR'));
+      }
+      if (parsedEntryTime < activeTrip.exitAt) {
+        return next(
+          new AppError(
+            'Arrival time cannot be earlier than departure time.',
+            400,
+            'INVALID_TIME'
+          )
+        );
+      }
+    }
 
-    const serverEntryTime = new Date();
+    const parsedEndFuel = parseOptionalNumber(
+      endFuelLiters,
+      'Ending fuel liters must be a valid non-negative number.'
+    );
+    const parsedManualAvg = parseOptionalNumber(
+      manualAverage,
+      'Manual average must be a valid non-negative number.'
+    );
+
+    let suggestedAverage = null;
+    if (
+      activeTrip.startFuelLiters !== null &&
+      parsedEndFuel !== null &&
+      activeTrip.exitKm !== null &&
+      parsedEntryKm !== null &&
+      parsedEntryKm > activeTrip.exitKm &&
+      activeTrip.startFuelLiters > parsedEndFuel
+    ) {
+      const fuelUsed = activeTrip.startFuelLiters - parsedEndFuel;
+      const distance = parsedEntryKm - activeTrip.exitKm;
+      suggestedAverage = Number((distance / fuelUsed).toFixed(2));
+    }
+
+    const cleanedFuel = entryFuelReading ? String(entryFuelReading).trim() : null;
+    const uploadedPhoto = await uploadMeterPhoto(req.file.buffer, 'fleetreport/entry');
+    uploadedPublicIds.push(uploadedPhoto.publicId);
+
+    const extraFiles = (req.files && req.files.extraPhotos) || [];
+    const extraLabels = parseExtraLabels(rawExtraLabels);
+    const attachments = [];
+    for (let i = 0; i < extraFiles.length; i += 1) {
+      const slipUpload = await uploadMeterPhoto(extraFiles[i].buffer, 'fleetreport/slips');
+      uploadedPublicIds.push(slipUpload.publicId);
+      const label = (extraLabels[i] && extraLabels[i].trim()) || `Slip ${i + 1}`;
+      attachments.push({
+        label: label.slice(0, 80),
+        photoUrl: slipUpload.url,
+        cloudinaryPublicId: slipUpload.publicId,
+      });
+    }
+
     // Manual driver entry readings remain unverified until supervisor verification.
     const entryReadingVerified = false;
     const canComputeVerifiedDistance =
@@ -179,11 +379,15 @@ async function submitEntry(req, res, next) {
       },
       {
         $set: {
-          entryAt: serverEntryTime,
+          entryAt: parsedEntryTime,
           entryPhotoUrl: uploadedPhoto.url,
           entryPhotoPublicId: uploadedPhoto.publicId,
           entryKm: parsedEntryKm,
           entryFuelReading: cleanedFuel,
+          endFuelLiters: parsedEndFuel,
+          suggestedAverage,
+          manualAverage: parsedManualAvg,
+          attachments,
           entryReadingVerified,
           distanceKm: canComputeVerifiedDistance ? parsedEntryKm - activeTrip.exitKm : null,
           status: TRIP_STATUS.COMPLETED,
@@ -195,7 +399,9 @@ async function submitEntry(req, res, next) {
       .populate('vehicle', 'registrationNumber vehicleName');
 
     if (!updatedTrip) {
-      await deleteMeterPhoto(uploadedPhoto.publicId);
+      for (const pubId of uploadedPublicIds) {
+        await deleteMeterPhoto(pubId);
+      }
       return next(
         new AppError('This trip has already been completed.', 409, 'DUPLICATE_ENTRY')
       );
@@ -208,9 +414,46 @@ async function submitEntry(req, res, next) {
       },
     });
   } catch (err) {
-    if (uploadedPhoto && uploadedPhoto.publicId) {
-      await deleteMeterPhoto(uploadedPhoto.publicId);
+    for (const pubId of uploadedPublicIds) {
+      await deleteMeterPhoto(pubId);
     }
+    return next(err);
+  }
+}
+
+async function getTripHistory(req, res, next) {
+  try {
+    const trips = await Trip.find({ driver: req.driver._id })
+      .sort({ createdAt: -1 })
+      .limit(20)
+      .populate('driver', 'driverId name')
+      .populate('vehicle', 'registrationNumber vehicleName');
+
+    let totalDistanceKm = 0;
+    let completedTrips = 0;
+    for (const t of trips) {
+      if (t.status === TRIP_STATUS.COMPLETED) {
+        completedTrips += 1;
+        if (typeof t.distanceKm === 'number') {
+          totalDistanceKm += t.distanceKm;
+        } else if (typeof t.entryKm === 'number' && typeof t.exitKm === 'number' && t.entryKm >= t.exitKm) {
+          totalDistanceKm += t.entryKm - t.exitKm;
+        }
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        trips: trips.map(serializeTrip),
+        summary: {
+          totalTrips: trips.length,
+          completedTrips,
+          totalDistanceKm: Number(totalDistanceKm.toFixed(1)),
+        },
+      },
+    });
+  } catch (err) {
     return next(err);
   }
 }
@@ -248,7 +491,9 @@ async function getTripById(req, res, next) {
 
 module.exports = {
   submitExit,
+  addDestination,
   getActiveTrip,
+  getTripHistory,
   submitEntry,
   getTripById,
 };

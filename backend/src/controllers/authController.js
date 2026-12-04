@@ -47,6 +47,49 @@ async function loginDriver(req, res, next) {
   }
 }
 
+async function signupDriver(req, res, next) {
+  try {
+    const driverId = String(req.body.driverId || '').trim().toUpperCase();
+    const name = String(req.body.name || '').trim();
+    const pin = String(req.body.pin || '');
+
+    const existing = await Driver.findOne({ driverId });
+    if (existing) {
+      return next(
+        new AppError('Driver ID already registered. Please sign in.', 409, 'DRIVER_EXISTS')
+      );
+    }
+
+    const pinHash = await bcrypt.hash(pin, 12);
+    const driver = await Driver.create({
+      driverId,
+      name,
+      pinHash,
+      active: true,
+    });
+
+    const token = jwt.sign(
+      {
+        sub: driver._id.toString(),
+        driverId: driver.driverId,
+      },
+      config.jwtSecret,
+      { expiresIn: config.jwtExpiresIn }
+    );
+
+    return res.status(201).json({
+      success: true,
+      data: {
+        token,
+        expiresIn: config.jwtExpiresIn,
+        driver: driver.toSafeJSON(),
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 async function getMe(req, res) {
   return res.status(200).json({
     success: true,
@@ -56,4 +99,4 @@ async function getMe(req, res) {
   });
 }
 
-module.exports = { loginDriver, getMe };
+module.exports = { loginDriver, signupDriver, getMe };

@@ -1,7 +1,7 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const { body } = require('express-validator');
-const { loginDriver, getMe } = require('../controllers/authController');
+const { loginDriver, signupDriver, getMe } = require('../controllers/authController');
 const { requireAuth } = require('../middleware/auth');
 const { handleValidationErrors } = require('../middleware/validate');
 
@@ -39,6 +39,32 @@ router.post(
   ],
   handleValidationErrors,
   loginDriver
+);
+
+router.post(
+  '/driver-signup',
+  loginLimiter,
+  [
+    body('driverId')
+      .trim()
+      .notEmpty()
+      .withMessage('Driver ID is required.')
+      .isLength({ min: 3, max: 32 })
+      .withMessage('Driver ID must be between 3 and 32 characters.'),
+    body('name')
+      .trim()
+      .notEmpty()
+      .withMessage('Full name is required.')
+      .isLength({ min: 2, max: 80 })
+      .withMessage('Name must be between 2 and 80 characters.'),
+    body('pin')
+      .notEmpty()
+      .withMessage('PIN is required.')
+      .isLength({ min: 4, max: 12 })
+      .withMessage('PIN must be between 4 and 12 characters.'),
+  ],
+  handleValidationErrors,
+  signupDriver
 );
 
 router.get('/me', requireAuth, getMe);

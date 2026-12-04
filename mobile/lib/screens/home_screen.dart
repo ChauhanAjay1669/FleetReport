@@ -27,6 +27,48 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     });
   }
 
+  Future<void> _showAddStopDialog(Trip activeTrip) async {
+    final controller = TextEditingController();
+    final added = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Add Destination Stop'),
+        content: TextField(
+          controller: controller,
+          textCapitalization: TextCapitalization.words,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Next City / Stop',
+            hintText: 'e.g. Vadodara Depot',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              final text = controller.text.trim();
+              if (text.isNotEmpty) Navigator.of(ctx).pop(text);
+            },
+            style: ElevatedButton.styleFrom(
+              minimumSize: const Size(90, 42),
+            ),
+            child: const Text('Add'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (added != null && mounted) {
+      await ref.read(tripProvider.notifier).addDestination(
+            tripId: activeTrip.id,
+            destination: added,
+          );
+    }
+  }
+
   Future<void> _confirmLogout() async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -209,6 +251,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     else if (activeTrip != null)
                       _ActiveTripCard(
                         trip: activeTrip,
+                        onAddStop: () => _showAddStopDialog(activeTrip),
                         onVehicleEntry: () => context.push('/entry'),
                         onViewDetails: () => context
                             .push('/trip/${activeTrip.id}', extra: activeTrip),
@@ -218,7 +261,41 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         onVehicleExit: () => context.push('/exit'),
                       ),
                     const SizedBox(height: 16),
-                    if (recentTrip != null) ...[
+                    if (tripState.completedTripsCount > 0) ...[
+                      _SummaryRow(
+                        completedTrips: tripState.completedTripsCount,
+                        totalDistanceKm: tripState.totalDistanceKm,
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                    if (tripState.tripHistory
+                        .where((t) => t.isCompleted)
+                        .isNotEmpty) ...[
+                      const Padding(
+                        padding: EdgeInsets.only(left: 4, bottom: 8),
+                        child: Text(
+                          'Trip History',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primaryText,
+                          ),
+                        ),
+                      ),
+                      ...tripState.tripHistory
+                          .where((t) => t.isCompleted)
+                          .take(5)
+                          .map(
+                            (trip) => Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: _RecentTripCard(
+                                trip: trip,
+                                onTap: () => context.push('/trip/${trip.id}',
+                                    extra: trip),
+                              ),
+                            ),
+                          ),
+                    ] else if (recentTrip != null) ...[
                       const Padding(
                         padding: EdgeInsets.only(left: 4, bottom: 8),
                         child: Text(
@@ -379,11 +456,13 @@ class _ReadyEmptyCard extends StatelessWidget {
 class _ActiveTripCard extends StatelessWidget {
   const _ActiveTripCard({
     required this.trip,
+    required this.onAddStop,
     required this.onVehicleEntry,
     required this.onViewDetails,
   });
 
   final Trip trip;
+  final VoidCallback onAddStop;
   final VoidCallback onVehicleEntry;
   final VoidCallback onViewDetails;
 
@@ -417,15 +496,24 @@ class _ActiveTripCard extends StatelessWidget {
             ),
             InfoRow(
               icon: Icons.place_outlined,
-              label: 'Destination',
-              value: trip.destination,
+              label: 'Route',
+              value: trip.routeStops.join(' -> '),
             ),
             InfoRow(
               icon: Icons.schedule_rounded,
-              label: 'Exit Time',
+              label: 'Company Departure',
               value: IstDateFormatter.formatDateTime(trip.exitAt),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: onAddStop,
+                icon: const Icon(Icons.add_location_alt_outlined, size: 18),
+                label: const Text('Add Destination Stop'),
+              ),
+            ),
+            const SizedBox(height: 8),
             ElevatedButton.icon(
               onPressed: onVehicleEntry,
               style: ElevatedButton.styleFrom(
@@ -442,6 +530,81 @@ class _ActiveTripCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _SummaryRow extends StatelessWidget {
+  const _SummaryRow({
+    required this.completedTrips,
+    required this.totalDistanceKm,
+  });
+
+  final int completedTrips;
+  final double totalDistanceKm;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Completed Trips',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.secondaryText,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '$completedTrips',
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primaryNavy,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Total Distance',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.secondaryText,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${totalDistanceKm.toStringAsFixed(1)} km',
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primaryNavy,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

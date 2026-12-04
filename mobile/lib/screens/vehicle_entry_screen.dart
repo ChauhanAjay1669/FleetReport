@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import '../core/config/app_config.dart';
 import '../core/theme/app_theme.dart';
 import '../core/utils/date_formatter.dart';
+import '../models/trip.dart';
 import '../providers/trip_provider.dart';
 import '../widgets/info_row.dart';
 import '../widgets/photo_capture_card.dart';
@@ -22,9 +23,13 @@ class _VehicleEntryScreenState extends ConsumerState<VehicleEntryScreen> {
   final _formKey = GlobalKey<FormState>();
   final _entryKmController = TextEditingController();
   final _entryFuelController = TextEditingController();
+  final _endFuelLitersController = TextEditingController();
+  final _manualAverageController = TextEditingController();
   final _picker = ImagePicker();
 
+  DateTime _arrivalTime = DateTime.now();
   File? _photoFile;
+  final List<SlipAttachmentInput> _extraSlips = [];
   String? _localError;
 
   @override
@@ -44,6 +49,8 @@ class _VehicleEntryScreenState extends ConsumerState<VehicleEntryScreen> {
   void dispose() {
     _entryKmController.dispose();
     _entryFuelController.dispose();
+    _endFuelLitersController.dispose();
+    _manualAverageController.dispose();
     super.dispose();
   }
 
@@ -70,6 +77,147 @@ class _VehicleEntryScreenState extends ConsumerState<VehicleEntryScreen> {
     }
   }
 
+  Future<void> _addExtraSlip() async {
+    if (_extraSlips.length >= 5) {
+      setState(() => _localError = 'Maximum 5 extra slip photos allowed.');
+      return;
+    }
+
+    final labelController = TextEditingController();
+    final label = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Add Slip / Extra Photo'),
+        content: TextField(
+          controller: labelController,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(
+            labelText: 'Photo Name / Label *',
+            hintText: 'e.g. Petrol Slip, Toll Receipt',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              final text = labelController.text.trim();
+              if (text.isNotEmpty) Navigator.of(ctx).pop(text);
+            },
+            style: ElevatedButton.styleFrom(minimumSize: const Size(90, 42)),
+            child: const Text('Next'),
+          ),
+        ],
+      ),
+    );
+    labelController.dispose();
+
+    if (label == null || !mounted) return;
+
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.camera_alt_outlined),
+              title: const Text('Capture with Camera'),
+              onTap: () => Navigator.of(ctx).pop(ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Choose from Gallery'),
+              onTap: () => Navigator.of(ctx).pop(ImageSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+
+    try {
+      final picked = await _picker.pickImage(
+        source: source,
+        imageQuality: 75,
+        maxWidth: 1600,
+      );
+      if (picked != null && mounted) {
+        setState(() {
+          _extraSlips.add(
+            SlipAttachmentInput(label: label, file: File(picked.path)),
+          );
+          _localError = null;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _localError =
+              'Unable to pick slip image. Check camera/storage permissions.';
+        });
+      }
+    }
+  }
+
+  Future<void> _pickArrivalDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _arrivalTime,
+      firstDate: now.subtract(const Duration(days: 14)),
+      lastDate: now.add(const Duration(days: 1)),
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _arrivalTime = DateTime(
+          picked.year,
+          picked.month,
+          picked.day,
+          _arrivalTime.hour,
+          _arrivalTime.minute,
+        );
+      });
+    }
+  }
+
+  Future<void> _pickArrivalTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_arrivalTime),
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _arrivalTime = DateTime(
+          _arrivalTime.year,
+          _arrivalTime.month,
+          _arrivalTime.day,
+          picked.hour,
+          picked.minute,
+        );
+      });
+    }
+  }
+
+  double? _computeSuggestedAverage(Trip activeTrip) {
+    final exitKm = activeTrip.exitKm;
+    final startFuel = activeTrip.startFuelLiters;
+    final entryKm = double.tryParse(_entryKmController.text.trim());
+    final endFuel = double.tryParse(_endFuelLitersController.text.trim());
+
+    if (exitKm == null ||
+        startFuel == null ||
+        entryKm == null ||
+        endFuel == null) {
+      return null;
+    }
+    if (entryKm <= exitKm || startFuel <= endFuel) return null;
+    return (entryKm - exitKm) / (startFuel - endFuel);
+  }
+
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
     setState(() => _localError = null);
@@ -85,8 +233,12 @@ class _VehicleEntryScreenState extends ConsumerState<VehicleEntryScreen> {
 
     final trip = await ref.read(tripProvider.notifier).submitEntry(
           photoFile: _photoFile!,
+          entryAt: _arrivalTime,
           entryKm: _entryKmController.text,
           entryFuelReading: _entryFuelController.text,
+          endFuelLiters: _endFuelLitersController.text,
+          manualAverage: _manualAverageController.text,
+          extraSlips: _extraSlips,
         );
 
     if (trip != null && mounted) {
@@ -99,6 +251,8 @@ class _VehicleEntryScreenState extends ConsumerState<VehicleEntryScreen> {
     final tripState = ref.watch(tripProvider);
     final activeTrip = tripState.activeTrip;
     final errorToShow = _localError ?? tripState.errorMessage;
+    final suggestedAvg =
+        activeTrip != null ? _computeSuggestedAverage(activeTrip) : null;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Vehicle Entry Report')),
@@ -200,55 +354,84 @@ class _VehicleEntryScreenState extends ConsumerState<VehicleEntryScreen> {
                               ),
                               InfoRow(
                                 icon: Icons.place_outlined,
-                                label: 'Destination',
-                                value: activeTrip.destination,
+                                label: 'Route',
+                                value: activeTrip.routeStops.join(' -> '),
                               ),
                               InfoRow(
                                 icon: Icons.logout_rounded,
-                                label: 'Exit Time',
+                                label: 'Company Departure',
                                 value: IstDateFormatter.formatDateTime(
                                   activeTrip.exitAt,
                                 ),
                               ),
-                              InfoRow(
-                                icon: Icons.event_available_outlined,
-                                label: 'Expected Return',
-                                value: IstDateFormatter.formatDateTime(
-                                  activeTrip.expectedReturnAt,
+                              if (activeTrip.exitKm != null)
+                                InfoRow(
+                                  icon: Icons.speed_outlined,
+                                  label: 'Starting KM',
+                                  value: '${activeTrip.exitKm}',
                                 ),
+                              if (activeTrip.startFuelLiters != null)
+                                InfoRow(
+                                  icon: Icons.local_gas_station_outlined,
+                                  label: 'Starting Fuel',
+                                  value: '${activeTrip.startFuelLiters} L',
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Company Arrival Time (Manual)',
+                                style: Theme.of(context).textTheme.titleMedium,
                               ),
-                              if (activeTrip.exitPhotoUrl.isNotEmpty) ...[
-                                const SizedBox(height: 10),
-                                const Text(
-                                  'Exit Meter Photograph',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: AppColors.secondaryText,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(10),
-                                  child: AspectRatio(
-                                    aspectRatio: 16 / 9,
-                                    child: Image.network(
-                                      activeTrip.exitPhotoUrl,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => Container(
-                                        color: AppColors.background,
-                                        alignment: Alignment.center,
-                                        child: const Text(
-                                          'Unable to load exit photo preview',
-                                          style: TextStyle(
-                                            color: AppColors.secondaryText,
-                                          ),
-                                        ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      onPressed: tripState.isSubmitting
+                                          ? null
+                                          : _pickArrivalDate,
+                                      icon: const Icon(
+                                          Icons.calendar_today_outlined,
+                                          size: 18),
+                                      label: Text(
+                                        '${_arrivalTime.day.toString().padLeft(2, '0')}/${_arrivalTime.month.toString().padLeft(2, '0')}/${_arrivalTime.year}',
                                       ),
                                     ),
                                   ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      onPressed: tripState.isSubmitting
+                                          ? null
+                                          : _pickArrivalTime,
+                                      icon: const Icon(
+                                          Icons.access_time_rounded,
+                                          size: 18),
+                                      label: Text(
+                                        TimeOfDay.fromDateTime(_arrivalTime)
+                                            .format(context),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Selected: ${IstDateFormatter.formatDateTime(_arrivalTime)}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.secondaryText,
                                 ),
-                              ],
+                              ),
                             ],
                           ),
                         ),
@@ -273,18 +456,19 @@ class _VehicleEntryScreenState extends ConsumerState<VehicleEntryScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Optional Readings (Manually Entered)',
+                                'Odometer, Fuel & Average',
                                 style: Theme.of(context).textTheme.titleMedium,
                               ),
                               const SizedBox(height: 12),
                               TextFormField(
                                 controller: _entryKmController,
                                 enabled: !tripState.isSubmitting,
+                                onChanged: (_) => setState(() {}),
                                 keyboardType:
                                     const TextInputType.numberWithOptions(
                                         decimal: true),
                                 decoration: const InputDecoration(
-                                  labelText: 'Entry Odometer KM (Optional)',
+                                  labelText: 'Ending KM (Odometer)',
                                   hintText: 'e.g. 24580',
                                   prefixIcon: Icon(Icons.speed_outlined),
                                 ),
@@ -304,15 +488,159 @@ class _VehicleEntryScreenState extends ConsumerState<VehicleEntryScreen> {
                               ),
                               const SizedBox(height: 12),
                               TextFormField(
-                                controller: _entryFuelController,
+                                controller: _endFuelLitersController,
                                 enabled: !tripState.isSubmitting,
+                                onChanged: (_) => setState(() {}),
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                        decimal: true),
                                 decoration: const InputDecoration(
-                                  labelText: 'Return Fuel Level (Optional)',
-                                  hintText: 'e.g. 1/2',
+                                  labelText: 'Ending Fuel (Liters)',
+                                  hintText: 'e.g. 12.5',
                                   prefixIcon:
                                       Icon(Icons.local_gas_station_outlined),
                                 ),
+                                validator: (val) {
+                                  if (val != null && val.trim().isNotEmpty) {
+                                    final parsed = double.tryParse(val.trim());
+                                    if (parsed == null || parsed < 0) {
+                                      return 'Enter valid fuel liters.';
+                                    }
+                                  }
+                                  return null;
+                                },
                               ),
+                              if (suggestedAvg != null) ...[
+                                const SizedBox(height: 10),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 8),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.primaryNavy
+                                        .withValues(alpha: 0.08),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(Icons.auto_awesome_rounded,
+                                          size: 18,
+                                          color: AppColors.primaryNavy),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          'Suggested Avg: ${suggestedAvg.toStringAsFixed(2)} km/L',
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                            color: AppColors.primaryNavy,
+                                          ),
+                                        ),
+                                      ),
+                                      TextButton(
+                                        onPressed: () {
+                                          _manualAverageController.text =
+                                              suggestedAvg.toStringAsFixed(2);
+                                        },
+                                        child: const Text('Use'),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 12),
+                              TextFormField(
+                                controller: _manualAverageController,
+                                enabled: !tripState.isSubmitting,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                        decimal: true),
+                                decoration: const InputDecoration(
+                                  labelText: 'Manual Average (km/L, Optional)',
+                                  hintText: 'e.g. 14.5',
+                                  prefixIcon: Icon(Icons.calculate_outlined),
+                                ),
+                                validator: (val) {
+                                  if (val != null && val.trim().isNotEmpty) {
+                                    final parsed = double.tryParse(val.trim());
+                                    if (parsed == null || parsed < 0) {
+                                      return 'Enter valid non-negative average.';
+                                    }
+                                  }
+                                  return null;
+                                },
+                              ),
+                              const SizedBox(height: 12),
+                              TextFormField(
+                                controller: _entryFuelController,
+                                enabled: !tripState.isSubmitting,
+                                decoration: const InputDecoration(
+                                  labelText: 'Fuel Gauge Note (Optional)',
+                                  hintText: 'e.g. 1/2',
+                                  prefixIcon: Icon(Icons.notes_outlined),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    'Petrol Slips & Extra Photos',
+                                    style:
+                                        Theme.of(context).textTheme.titleMedium,
+                                  ),
+                                  TextButton.icon(
+                                    onPressed: tripState.isSubmitting
+                                        ? null
+                                        : _addExtraSlip,
+                                    icon: const Icon(Icons.add_a_photo_outlined,
+                                        size: 18),
+                                    label: const Text('Add Slip'),
+                                  ),
+                                ],
+                              ),
+                              if (_extraSlips.isEmpty)
+                                const Text(
+                                  'Optional: Add petrol slips, toll receipts, or other photos with custom names.',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: AppColors.secondaryText,
+                                  ),
+                                )
+                              else
+                                ...List.generate(_extraSlips.length, (i) {
+                                  final slip = _extraSlips[i];
+                                  return ListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    leading: ClipRRect(
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: Image.file(
+                                        slip.file,
+                                        width: 48,
+                                        height: 48,
+                                        fit: BoxFit.cover,
+                                      ),
+                                    ),
+                                    title: Text(slip.label),
+                                    trailing: IconButton(
+                                      icon: const Icon(Icons.delete_outline,
+                                          color: AppColors.error),
+                                      onPressed: tripState.isSubmitting
+                                          ? null
+                                          : () => setState(
+                                              () => _extraSlips.removeAt(i)),
+                                    ),
+                                  );
+                                }),
                             ],
                           ),
                         ),

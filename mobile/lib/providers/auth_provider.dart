@@ -119,6 +119,46 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
+  Future<bool> signUp({
+    required String driverId,
+    required String name,
+    required String pin,
+  }) async {
+    state = state.copyWith(isLoading: true, clearError: true);
+    try {
+      final response = await _apiClient.dio.post<Map<String, dynamic>>(
+        '/api/auth/driver-signup',
+        data: {
+          'driverId': driverId.trim().toUpperCase(),
+          'name': name.trim(),
+          'pin': pin,
+        },
+      );
+      final data = response.data?['data'] as Map<String, dynamic>?;
+      final token = data?['token'] as String?;
+      final driverJson = data?['driver'] as Map<String, dynamic>?;
+
+      if (token == null || driverJson == null) {
+        throw ApiException('Invalid server response during sign up.');
+      }
+
+      await _storage.saveToken(token);
+      state = AuthState(
+        status: AuthStatus.authenticated,
+        driver: Driver.fromJson(driverJson),
+      );
+      return true;
+    } catch (e) {
+      final mapped = ApiClient.mapError(e);
+      state = state.copyWith(
+        status: AuthStatus.unauthenticated,
+        isLoading: false,
+        errorMessage: mapped.message,
+      );
+      return false;
+    }
+  }
+
   Future<void> logout() async {
     await _storage.clearToken();
     state = const AuthState(status: AuthStatus.unauthenticated);

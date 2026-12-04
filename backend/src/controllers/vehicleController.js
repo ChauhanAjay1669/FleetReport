@@ -1,17 +1,27 @@
 const Vehicle = require('../models/Vehicle');
 const Trip = require('../models/Trip');
 const { TRIP_STATUS } = require('../models/Trip');
+const AppError = require('../utils/AppError');
 
-async function getAvailableVehicles(_req, res, next) {
+async function getAvailableVehicles(req, res, next) {
   try {
     const occupiedVehicleIds = await Trip.distinct('vehicle', {
       status: TRIP_STATUS.OUT,
     });
 
-    const vehicles = await Vehicle.find({
+    const filter = {
       active: true,
       _id: { $nin: occupiedVehicleIds },
-    }).sort({ registrationNumber: 1 });
+    };
+
+    const q = String(req.query.q || '').trim();
+    if (q) {
+      const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(escaped, 'i');
+      filter.$or = [{ registrationNumber: regex }, { vehicleName: regex }];
+    }
+
+    const vehicles = await Vehicle.find(filter).sort({ registrationNumber: 1 });
 
     return res.status(200).json({
       success: true,
@@ -24,4 +34,40 @@ async function getAvailableVehicles(_req, res, next) {
   }
 }
 
-module.exports = { getAvailableVehicles };
+async function createVehicle(req, res, next) {
+  try {
+    const registrationNumber = String(req.body.registrationNumber || '')
+      .trim()
+      .toUpperCase()
+      .replace(/\s+/g, '');
+    const vehicleName = String(req.body.vehicleName || '').trim();
+
+    const existing = await Vehicle.findOne({ registrationNumber });
+    if (existing) {
+      return next(
+        new AppError(
+          'Vehicle number already exists in the shared fleet list.',
+          409,
+          'VEHICLE_EXISTS'
+        )
+      );
+    }
+
+    const vehicle = await Vehicle.create({
+      registrationNumber,
+      vehicleName,
+      active: true,
+    });
+
+    return res.status(201).json({
+      success: true,
+      data: {
+        vehicle: vehicle.toSafeJSON(),
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+module.exports = { getAvailableVehicles, createVehicle };
