@@ -25,3 +25,9 @@ services:
         sync: false
       - key: CLIENT_ORIGIN
         sync: false
+      - key: ADMIN_SEED_PIN
+        sync: false
+      - key: REQUIRE_ATTENDANCE_FOR_TRIP
+        value: 'true'
+      - key: OVERDUE_TRIP_HOURS
+        value: '12'
