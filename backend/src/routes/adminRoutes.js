@@ -12,6 +12,14 @@ const {
   upsertAdminAttendance,
   getAdminAttendanceSummary,
 } = require('../controllers/adminController');
+const {
+  getVehicleAvailability,
+  getDriverAvailability,
+  getAdminDashboard,
+  updateAdminVehicle,
+  listAdminTrips,
+  exportAdminTripsCsv,
+} = require('../controllers/adminFleetController');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { handleValidationErrors } = require('../middleware/validate');
 
@@ -115,5 +123,31 @@ router.put(
   upsertAdminAttendance
 );
 router.get('/attendance/summary', getAdminAttendanceSummary);
+
+router.get('/dashboard', getAdminDashboard);
+router.get('/availability/vehicles', getVehicleAvailability);
+router.get('/availability/drivers', getDriverAvailability);
+
+router.patch(
+  '/vehicles/:id',
+  [
+    param('id').isMongoId().withMessage('Invalid vehicle ID.'),
+    body('vehicleName')
+      .optional()
+      .trim()
+      .isLength({ min: 2, max: 100 })
+      .withMessage('Vehicle name must be 2–100 characters.'),
+    body('status')
+      .optional()
+      .isIn(['AVAILABLE', 'MAINTENANCE', 'INACTIVE'])
+      .withMessage('Invalid vehicle status.'),
+    body('active').optional().isBoolean().withMessage('Active must be boolean.'),
+  ],
+  handleValidationErrors,
+  updateAdminVehicle
+);
+
+router.get('/trips', listAdminTrips);
+router.get('/trips/export.csv', exportAdminTripsCsv);
 
 module.exports = router;

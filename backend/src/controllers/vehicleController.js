@@ -1,4 +1,5 @@
 const Vehicle = require('../models/Vehicle');
+const { VEHICLE_STATUS, normalizeRegistration } = require('../models/Vehicle');
 const Trip = require('../models/Trip');
 const { TRIP_STATUS } = require('../models/Trip');
 const AppError = require('../utils/AppError');
@@ -11,6 +12,14 @@ async function getAvailableVehicles(req, res, next) {
 
     const filter = {
       active: true,
+      $and: [
+        {
+          $or: [
+            { status: VEHICLE_STATUS.AVAILABLE },
+            { status: { $exists: false } },
+          ],
+        },
+      ],
       _id: { $nin: occupiedVehicleIds },
     };
 
@@ -18,7 +27,9 @@ async function getAvailableVehicles(req, res, next) {
     if (q) {
       const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const regex = new RegExp(escaped, 'i');
-      filter.$or = [{ registrationNumber: regex }, { vehicleName: regex }];
+      filter.$and.push({
+        $or: [{ registrationNumber: regex }, { vehicleName: regex }],
+      });
     }
 
     const vehicles = await Vehicle.find(filter).sort({ registrationNumber: 1 });
@@ -36,10 +47,7 @@ async function getAvailableVehicles(req, res, next) {
 
 async function createVehicle(req, res, next) {
   try {
-    const registrationNumber = String(req.body.registrationNumber || '')
-      .trim()
-      .toUpperCase()
-      .replace(/\s+/g, '');
+    const registrationNumber = normalizeRegistration(req.body.registrationNumber);
     const vehicleName = String(req.body.vehicleName || '').trim();
 
     const existing = await Vehicle.findOne({ registrationNumber });

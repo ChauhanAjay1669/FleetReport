@@ -142,6 +142,10 @@ tripSchema.index(
   { unique: true, partialFilterExpression: { status: TRIP_STATUS.OUT } }
 );
 tripSchema.index({ driver: 1, createdAt: -1 });
+tripSchema.index({ status: 1, driver: 1 });
+tripSchema.index({ status: 1, vehicle: 1 });
+tripSchema.index({ driver: 1, exitAt: -1 });
+tripSchema.index({ vehicle: 1, exitAt: -1 });
 
 module.exports = mongoose.model('Trip', tripSchema);
 module.exports.TRIP_STATUS = TRIP_STATUS;

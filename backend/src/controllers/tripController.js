@@ -428,6 +428,12 @@ async function submitEntry(req, res, next) {
       );
     }
 
+    if (parsedEntryKm !== null && typeof Vehicle.findByIdAndUpdate === 'function') {
+      await Vehicle.findByIdAndUpdate(activeTrip.vehicle, {
+        $set: { lastKnownKm: parsedEntryKm },
+      });
+    }
+
     return res.status(200).json({
       success: true,
       data: {
