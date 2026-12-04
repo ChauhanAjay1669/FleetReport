@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../core/theme/app_theme.dart';
 import '../core/utils/date_formatter.dart';
+import '../models/attendance.dart';
 import '../models/trip.dart';
+import '../providers/attendance_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/trip_provider.dart';
 import '../widgets/info_row.dart';
@@ -23,6 +25,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     Future.microtask(() {
       if (mounted) {
         ref.read(tripProvider.notifier).loadDashboard();
+        ref.read(attendanceProvider.notifier).loadToday();
       }
     });
   }
@@ -101,6 +104,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget build(BuildContext context) {
     final driver = ref.watch(authProvider).driver;
     final tripState = ref.watch(tripProvider);
+    final attendanceState = ref.watch(attendanceProvider);
     final activeTrip = tripState.activeTrip;
     final recentTrip = tripState.recentTrip;
 
@@ -108,7 +112,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       backgroundColor: AppColors.background,
       body: SafeArea(
         child: RefreshIndicator(
-          onRefresh: () => ref.read(tripProvider.notifier).loadDashboard(),
+          onRefresh: () async {
+            await Future.wait([
+              ref.read(tripProvider.notifier).loadDashboard(),
+              ref.read(attendanceProvider.notifier).loadToday(),
+            ]);
+          },
           child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
@@ -236,6 +245,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 padding: const EdgeInsets.all(16),
                 sliver: SliverList(
                   delegate: SliverChildListDelegate([
+                    _AttendanceCard(
+                      attendanceState: attendanceState,
+                      hasActiveTrip: activeTrip != null,
+                      onCheckIn: () =>
+                          ref.read(attendanceProvider.notifier).checkIn(),
+                      onCheckOut: () =>
+                          ref.read(attendanceProvider.notifier).checkOut(),
+                      onOpenCalendar: () => context.push('/attendance'),
+                    ),
+                    const SizedBox(height: 14),
                     if (tripState.errorMessage != null) ...[
                       _ErrorBanner(
                         message: tripState.errorMessage!,
@@ -527,6 +546,110 @@ class _ActiveTripCard extends StatelessWidget {
               onPressed: onViewDetails,
               child: const Text('View Trip Details'),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AttendanceCard extends StatelessWidget {
+  const _AttendanceCard({
+    required this.attendanceState,
+    required this.hasActiveTrip,
+    required this.onCheckIn,
+    required this.onCheckOut,
+    required this.onOpenCalendar,
+  });
+
+  final AttendanceState attendanceState;
+  final bool hasActiveTrip;
+  final VoidCallback onCheckIn;
+  final VoidCallback onCheckOut;
+  final VoidCallback onOpenCalendar;
+
+  @override
+  Widget build(BuildContext context) {
+    final AttendanceRecord? record = attendanceState.todayRecord;
+    final status = record?.status ?? 'NOT_CHECKED_IN';
+    final checkedIn = record?.isPresent ?? false;
+    final checkedOut = record?.hasCheckedOut ?? false;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'Today\'s Attendance',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primaryText,
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: onOpenCalendar,
+                  icon: const Icon(Icons.calendar_month_outlined, size: 18),
+                  label: const Text('Calendar'),
+                ),
+              ],
+            ),
+            Text(
+              'Status: $status${record?.checkInAt != null ? ' • In: ${IstDateFormatter.formatCompact(record!.checkInAt)}' : ''}${record?.checkOutAt != null ? ' • Out: ${IstDateFormatter.formatCompact(record!.checkOutAt)}' : ''}',
+              style: const TextStyle(
+                fontSize: 13,
+                color: AppColors.secondaryText,
+              ),
+            ),
+            if (attendanceState.errorMessage != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                attendanceState.errorMessage!,
+                style: const TextStyle(fontSize: 12.5, color: AppColors.error),
+              ),
+            ],
+            const SizedBox(height: 12),
+            if (!checkedIn)
+              ElevatedButton.icon(
+                onPressed: attendanceState.isSubmitting ? null : onCheckIn,
+                icon: const Icon(Icons.how_to_reg_rounded, size: 20),
+                label: Text(
+                  attendanceState.isSubmitting
+                      ? 'Checking In...'
+                      : 'Check In (Mark Present)',
+                ),
+              )
+            else if (!checkedOut)
+              OutlinedButton.icon(
+                onPressed: attendanceState.isSubmitting || hasActiveTrip
+                    ? null
+                    : onCheckOut,
+                icon: const Icon(Icons.logout_rounded, size: 18),
+                label: Text(
+                  hasActiveTrip
+                      ? 'Complete Active Trip Before Check-Out'
+                      : 'Check Out',
+                ),
+              )
+            else
+              const Row(
+                children: [
+                  Icon(Icons.check_circle, color: AppColors.success, size: 18),
+                  SizedBox(width: 6),
+                  Text(
+                    'Attendance completed for today',
+                    style: TextStyle(
+                      color: AppColors.success,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
           ],
         ),
       ),

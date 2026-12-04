@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../models/trip.dart';
 import '../providers/auth_provider.dart';
 import '../screens/admin/admin_shell.dart';
+import '../screens/attendance_calendar_screen.dart';
 import '../screens/home_screen.dart';
 import '../screens/login_screen.dart';
 import '../screens/pending_approval_screen.dart';
@@ -72,6 +73,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/home',
         builder: (_, __) => const HomeScreen(),
+      ),
+      GoRoute(
+        path: '/attendance',
+        builder: (_, __) => const AttendanceCalendarScreen(),
       ),
       GoRoute(
         path: '/exit',

@@ -1,6 +1,10 @@
 const Trip = require('../models/Trip');
 const { TRIP_STATUS } = require('../models/Trip');
 const Vehicle = require('../models/Vehicle');
+const Attendance = require('../models/Attendance');
+const { ATTENDANCE_STATUS } = require('../models/Attendance');
+const { config } = require('../config/env');
+const { getIstDateKey } = require('../utils/istDate');
 const AppError = require('../utils/AppError');
 const { uploadMeterPhoto, deleteMeterPhoto } = require('../services/cloudinaryService');
 const { serializeTrip } = require('../utils/tripSerializer');
@@ -81,6 +85,23 @@ async function submitExit(req, res, next) {
     const destinations = parseDestinations(rawDestinations, destination);
     if (destinations.length === 0) {
       return next(new AppError('At least one destination is required.', 400, 'VALIDATION_ERROR'));
+    }
+
+    if (config.requireAttendanceForTrip && req.driver.role !== 'admin') {
+      const todayKey = getIstDateKey();
+      const todayAttendance = await Attendance.findOne({
+        driver: req.driver._id,
+        dateKey: todayKey,
+      });
+      if (!todayAttendance || todayAttendance.status !== ATTENDANCE_STATUS.PRESENT) {
+        return next(
+          new AppError(
+            'Please mark your attendance (Check-In) for today before starting a trip.',
+            403,
+            'ATTENDANCE_REQUIRED'
+          )
+        );
+      }
     }
 
     const existingDriverTrip = await Trip.findOne({

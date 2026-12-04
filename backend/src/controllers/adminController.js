@@ -1,8 +1,11 @@
 const bcrypt = require('bcryptjs');
 const Driver = require('../models/Driver');
-const { DRIVER_STATUS } = require('../models/Driver');
+const { DRIVER_ROLES, DRIVER_STATUS } = require('../models/Driver');
+const Attendance = require('../models/Attendance');
+const { ATTENDANCE_STATUS, MARKED_BY } = require('../models/Attendance');
 const AuditLog = require('../models/AuditLog');
 const AppError = require('../utils/AppError');
+const { getIstDateKey, getIstMonthPrefix } = require('../utils/istDate');
 
 async function recordAudit(actorId, action, target, meta = {}) {
   try {
@@ -225,6 +228,125 @@ async function resetDriverPin(req, res, next) {
   }
 }
 
+async function getAdminAttendance(req, res, next) {
+  try {
+    const dateKey =
+      req.query.date && /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date))
+        ? String(req.query.date)
+        : getIstDateKey();
+
+    const [drivers, records] = await Promise.all([
+      Driver.find({ status: DRIVER_STATUS.APPROVED, role: DRIVER_ROLES.DRIVER }).sort({
+        name: 1,
+      }),
+      Attendance.find({ dateKey }),
+    ]);
+
+    const recordByDriver = new Map(records.map((r) => [r.driver.toString(), r]));
+    const rows = drivers.map((d) => {
+      const rec = recordByDriver.get(d._id.toString());
+      return {
+        driver: d.toSafeJSON(),
+        dateKey,
+        status: rec ? rec.status : 'NOT_CHECKED_IN',
+        checkInAt: rec?.checkInAt ?? null,
+        checkOutAt: rec?.checkOutAt ?? null,
+        markedBy: rec?.markedBy ?? null,
+        note: rec?.note ?? null,
+      };
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: { dateKey, attendance: rows },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function upsertAdminAttendance(req, res, next) {
+  try {
+    const { driverId, dateKey, status, note } = req.body;
+    const targetDateKey = dateKey || getIstDateKey();
+
+    const driver = await Driver.findById(driverId);
+    if (!driver) {
+      return next(new AppError('Driver not found.', 404, 'DRIVER_NOT_FOUND'));
+    }
+
+    const updateFields = {
+      status,
+      markedBy: MARKED_BY.ADMIN,
+      markedByAdmin: req.driver._id,
+      note: note ? String(note).trim() : null,
+    };
+    if (status === ATTENDANCE_STATUS.PRESENT) {
+      updateFields.checkInAt = new Date();
+    }
+
+    const record = await Attendance.findOneAndUpdate(
+      { driver: driver._id, dateKey: targetDateKey },
+      { $set: updateFields },
+      { upsert: true, new: true }
+    );
+
+    await recordAudit(req.driver._id, 'ATTENDANCE_OVERRIDE', driver._id, {
+      driverId: driver.driverId,
+      dateKey: targetDateKey,
+      status,
+      note: updateFields.note,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: { attendance: record },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function getAdminAttendanceSummary(req, res, next) {
+  try {
+    const month = getIstMonthPrefix(req.query.month);
+    const [drivers, records] = await Promise.all([
+      Driver.find({ status: DRIVER_STATUS.APPROVED, role: DRIVER_ROLES.DRIVER }).sort({
+        name: 1,
+      }),
+      Attendance.find({ dateKey: { $regex: `^${month}-` } }),
+    ]);
+
+    const countsByDriver = new Map();
+    for (const r of records) {
+      const key = r.driver.toString();
+      if (!countsByDriver.has(key)) {
+        countsByDriver.set(key, { PRESENT: 0, ABSENT: 0, LEAVE: 0, HALF_DAY: 0 });
+      }
+      const bucket = countsByDriver.get(key);
+      if (bucket[r.status] !== undefined) bucket[r.status] += 1;
+    }
+
+    const summary = drivers.map((d) => ({
+      driver: d.toSafeJSON(),
+      month,
+      counts: countsByDriver.get(d._id.toString()) || {
+        PRESENT: 0,
+        ABSENT: 0,
+        LEAVE: 0,
+        HALF_DAY: 0,
+      },
+    }));
+
+    return res.status(200).json({
+      success: true,
+      data: { month, summary },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   recordAudit,
   listDrivers,
@@ -234,4 +356,7 @@ module.exports = {
   reactivateDriver,
   updateDriver,
   resetDriverPin,
+  getAdminAttendance,
+  upsertAdminAttendance,
+  getAdminAttendanceSummary,
 };

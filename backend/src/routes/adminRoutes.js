@@ -8,6 +8,9 @@ const {
   reactivateDriver,
   updateDriver,
   resetDriverPin,
+  getAdminAttendance,
+  upsertAdminAttendance,
+  getAdminAttendanceSummary,
 } = require('../controllers/adminController');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { handleValidationErrors } = require('../middleware/validate');
@@ -89,5 +92,28 @@ router.post(
   handleValidationErrors,
   resetDriverPin
 );
+
+router.get('/attendance', getAdminAttendance);
+router.put(
+  '/attendance',
+  [
+    body('driverId').isMongoId().withMessage('Invalid driver ID.'),
+    body('dateKey')
+      .optional({ values: 'falsy' })
+      .matches(/^\d{4}-\d{2}-\d{2}$/)
+      .withMessage('dateKey must be YYYY-MM-DD.'),
+    body('status')
+      .isIn(['PRESENT', 'ABSENT', 'LEAVE', 'HALF_DAY'])
+      .withMessage('Invalid attendance status.'),
+    body('note')
+      .optional({ values: 'falsy' })
+      .trim()
+      .isLength({ max: 300 })
+      .withMessage('Note too long.'),
+  ],
+  handleValidationErrors,
+  upsertAdminAttendance
+);
+router.get('/attendance/summary', getAdminAttendanceSummary);
 
 module.exports = router;

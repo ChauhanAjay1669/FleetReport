@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import '../core/config/app_config.dart';
 import '../core/theme/app_theme.dart';
 import '../core/utils/date_formatter.dart';
+import '../providers/attendance_provider.dart';
 import '../providers/trip_provider.dart';
 import '../widgets/photo_capture_card.dart';
 
@@ -40,6 +41,7 @@ class _VehicleExitScreenState extends ConsumerState<VehicleExitScreen> {
       if (mounted) {
         ref.read(tripProvider.notifier).clearError();
         ref.read(tripProvider.notifier).loadAvailableVehicles();
+        ref.read(attendanceProvider.notifier).loadToday();
       }
     });
   }
@@ -238,6 +240,8 @@ class _VehicleExitScreenState extends ConsumerState<VehicleExitScreen> {
   @override
   Widget build(BuildContext context) {
     final tripState = ref.watch(tripProvider);
+    final attendanceState = ref.watch(attendanceProvider);
+    final isCheckedIn = attendanceState.isCheckedInToday;
     final q = _vehicleSearchQuery.trim().toLowerCase();
     final filteredVehicles = tripState.availableVehicles.where((v) {
       if (q.isEmpty) return true;
@@ -261,6 +265,33 @@ class _VehicleExitScreenState extends ConsumerState<VehicleExitScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (!isCheckedIn && !attendanceState.isLoading) ...[
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.amber.shade700),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.warning_amber_rounded,
+                            color: Colors.amber, size: 22),
+                        SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Pehle Home screen par jaakar aaj ki Attendance Check-In karein, tabhi trip start ho payegi.',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                ],
                 if (errorToShow != null) ...[
                   Container(
                     padding: const EdgeInsets.all(12),
@@ -585,7 +616,8 @@ class _VehicleExitScreenState extends ConsumerState<VehicleExitScreen> {
                 ),
                 const SizedBox(height: 20),
                 ElevatedButton(
-                  onPressed: tripState.isSubmitting ? null : _submit,
+                  onPressed:
+                      (tripState.isSubmitting || !isCheckedIn) ? null : _submit,
                   child: tripState.isSubmitting
                       ? const SizedBox(
                           width: 22,

@@ -9,7 +9,9 @@ const { config } = require('../src/config/env');
 
 jest.mock('../src/models/Driver');
 jest.mock('../src/models/Vehicle');
+const Attendance = require('../src/models/Attendance');
 jest.mock('../src/models/Trip');
+jest.mock('../src/models/Attendance');
 jest.mock('../src/services/cloudinaryService');
 
 const VALID_JPEG_BUFFER = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]);
@@ -46,6 +48,7 @@ describe('Trips API (Exit & Entry)', () => {
       publicId: 'fleetreport/exit/meter',
     });
     cloudinaryService.deleteMeterPhoto.mockResolvedValue();
+    Attendance.findOne.mockResolvedValue({ status: 'PRESENT' });
   });
 
   test('creates a valid exit trip with server timestamp', async () => {
