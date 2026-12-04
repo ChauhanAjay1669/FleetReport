@@ -21,11 +21,17 @@ Last updated: 2026-12-04
   - `.github/workflows/ci.yml` and `.github/workflows/android-release.yml`.
   - `README.md`, `docs/SETUP.md`, `docs/API.md`, `docs/TESTING.md`, `docs/RELEASES.md`.
 
-## 2. Not Yet Executed / Blocked
+## 2. Verified & Built Locally
 
-- **Local CLI Execution**: Terminal commands (`run_command`) failed because `powershell` is not in Windows `PATH`. As a result, `npm install`, `npm test`, `flutter pub get`, `flutter analyze`, `flutter test`, `git init`, and `gh` commands have not been run yet.
-- **Credentials & Cloud Setup Pending User Action**:
-  - Restore `C:\Windows\System32\WindowsPowerShell\v1.0\` to Windows `PATH` and restart Antigravity.
-  - Supply MongoDB Atlas URI, Cloudinary credentials, and JWT secret.
-  - GitHub repository creation & push (`FleetReport`), plus GitHub Actions secrets.
-  - Production backend deployment (e.g., Render) and real-device testing on OPPO A79 5G.
+- **Backend**: `npm test` (3 suites, 16/16 tests passed) and `npm run lint` (0 errors) passed.
+- **Mobile**:
+  - Fixed Riverpod circular type inference in `mobile/lib/providers/auth_provider.dart`.
+  - Updated Gradle (`9.3.1`), AGP (`9.1.1`), and Kotlin (`2.4.10`) for Flutter `3.50.1`, and added `mipmap-*/ic_launcher.png` icons.
+  - `flutter test` (6/6 tests passed) and `flutter build apk --release` succeeded (`mobile/build/app/outputs/flutter-apk/app-release.apk`, 54.0 MB).
+- **Git**: Local repository initialized on `main` branch.
+
+## 3. Pending User Action (GitHub Push & Cloud Deployment)
+
+- **GitHub Push**: Create an empty `FleetReport` repository on GitHub (or provide its repo URL) so `git push -u origin main` and tag `v1.0.0` can be pushed.
+- **Backend Deployment (Render)**: Connect the pushed GitHub repo on Render (using `render.yaml`), and supply `MONGODB_URI`, `JWT_SECRET`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET`.
+- **Real-Device Testing**: Test the APK on OPPO A79 5G against the live Render API.
