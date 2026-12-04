@@ -41,12 +41,19 @@ class TripReportCard extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Row(
+                Row(
                   children: [
-                    Icon(Icons.local_shipping_rounded,
-                        color: Colors.white, size: 22),
-                    SizedBox(width: 8),
-                    Text(
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: Image.asset(
+                        'assets/images/logo.png',
+                        width: 24,
+                        height: 24,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    const Text(
                       'FLEETREPORT',
                       style: TextStyle(
                         color: Colors.white,
